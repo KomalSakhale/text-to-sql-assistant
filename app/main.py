@@ -6,33 +6,40 @@ from contextlib import asynccontextmanager
 from pathlib import Path, PurePath
 from typing import Annotated
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
+from app.accounts import SESSION_DAYS, Accounts, User
 from app.config import Settings, get_settings
 from app.database import Database, DatabaseUnavailable, QueryTimeout
 from app.datasets import DatasetStore
 from app.importers import ImportProblem, RawTable, read_file, read_postgres
-from app.llm import LLM, GeminiLLM, LLMError
+from app.limits import Limiter, TooMany
+from app.llm import LLM, GeminiLLM, LLMError, LLMWithBackup
 from app.pipeline import Pipeline, Source
 from app.prompts import IMPORTED_RULES
 from app.schemas import (
     DEMO_ID,
     AskRequest,
     AskResponse,
+    Credentials,
     Dataset,
     DatasetColumn,
     DatasetList,
     DatasetRules,
+    DatasetSharing,
     DatasetTable,
     ErrorResponse,
     Health,
     PostgresImport,
     Preview,
+    PrivateColumns,
+    SessionInfo,
 )
+from app.storage import Storage
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +65,7 @@ OUTAGES: dict[type[Exception], tuple[int, str]] = {
 }
 
 
+SESSION_COOKIE = "session"
 MAX_FILES = 20
 IMPORT_ERRORS: dict[int | str, dict] = {
     400: {"model": ErrorResponse, "description": "The data could not be imported"},
@@ -65,10 +73,17 @@ IMPORT_ERRORS: dict[int | str, dict] = {
 }
 
 
-def create_llm(settings: Settings) -> GeminiLLM:
+def create_llm(settings: Settings) -> LLM:
+    first = create_gemini(settings, settings.gemini_model)
+    if not settings.gemini_backup_model:
+        return first
+    return LLMWithBackup(first, create_gemini(settings, settings.gemini_backup_model))
+
+
+def create_gemini(settings: Settings, model: str) -> GeminiLLM:
     return GeminiLLM(
         settings.gemini_api_key,
-        settings.gemini_model,
+        model,
         thinking_level=settings.gemini_thinking_level,
         timeout_seconds=settings.gemini_timeout_seconds,
         max_attempts=settings.gemini_max_attempts,
@@ -95,23 +110,31 @@ DEMO_EXAMPLES = [
 def create_app(settings: Settings | None = None, llm: LLM | None = None) -> FastAPI:
     settings = settings or get_settings()
     database = create_database(settings)
-    store = DatasetStore(
+    storage = Storage(
         settings.import_database_url.get_secret_value(),
-        max_rows=settings.import_max_rows,
         wait_seconds=settings.database_wait_seconds,
+    )
+    accounts = Accounts(storage, allow_sign_up=settings.allow_sign_up)
+    store = DatasetStore(storage, max_rows=settings.import_max_rows)
+    wrong_passwords = Limiter(10, 900, "Too many tries. Please wait 15 minutes.")
+    sign_ups = Limiter(20, 3600, "Too many new accounts. Please try again later.")
+    questions = Limiter(
+        settings.questions_per_hour,
+        3600,
+        "You have asked a lot of questions in the last hour. Please try again later.",
     )
     max_bytes = settings.import_max_mb * 1024 * 1024
     pipeline = Pipeline(llm or create_llm(settings), database, settings.allowed_tables)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        with database, store:
+        with database, storage:
             yield
 
     app = FastAPI(
         title="Text to SQL Query AI Assistant",
         description="Ask a PostgreSQL database questions in plain English. "
-        "There is no login, so do not expose this API to a network.",
+        "Sign in on the page or with POST /session first.",
         lifespan=lifespan,
     )
 
@@ -132,9 +155,13 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
     def handle_import_problem(_: Request, error: ImportProblem) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, status_code=400)
 
+    @app.exception_handler(TooMany)
+    def handle_too_many(_: Request, error: TooMany) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=429)
+
     @app.middleware("http")
     async def guard_changes(request: Request, call_next: RequestResponseEndpoint) -> Response:
-        """There is no login, so other websites must not be able to use the user's browser."""
+        """Other websites must not be able to act through the browser of a signed-in user."""
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             if request.headers.get("sec-fetch-site", "same-origin") not in {"same-origin", "none"}:
                 return JSONResponse({"detail": "Requests from other sites are refused."}, 403)
@@ -144,6 +171,63 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
                     {"detail": f"Files can be up to {settings.import_max_mb} MB in total."}, 413
                 )
         return await call_next(request)
+
+    def current_user(request: Request) -> User:
+        token = request.cookies.get(SESSION_COOKIE)
+        user = accounts.find_session(token) if token else None
+        if user is None:
+            raise HTTPException(401, "Please sign in.")
+        return user
+
+    SignedIn = Annotated[User, Depends(current_user)]
+
+    def signed_in(response: Response, user: User) -> SessionInfo:
+        response.set_cookie(
+            SESSION_COOKIE,
+            accounts.start_session(user),
+            max_age=SESSION_DAYS * 24 * 3600,
+            httponly=True,  # scripts on the page cannot read it
+            samesite="strict",
+            secure=settings.secure_cookie,
+        )
+        return SessionInfo(username=user.username, can_sign_up=accounts.can_sign_up())
+
+    @app.get("/session")
+    def session(request: Request) -> SessionInfo:
+        token = request.cookies.get(SESSION_COOKIE)
+        user = accounts.find_session(token) if token else None
+        return SessionInfo(
+            username=user.username if user else None, can_sign_up=accounts.can_sign_up()
+        )
+
+    @app.post("/session")
+    def sign_in(request: Request, response: Response, credentials: Credentials) -> SessionInfo:
+        key = f"{request.client.host if request.client else ''} {credentials.username}"
+        # Counted before the check, so that many tries at once cannot slip through.
+        wrong_passwords.count(key)
+        user = accounts.check_password(
+            credentials.username, credentials.password.get_secret_value()
+        )
+        if user is None:
+            raise HTTPException(401, "The user name or password is wrong.")
+        wrong_passwords.forget(key)
+        return signed_in(response, user)
+
+    @app.delete("/session", status_code=204)
+    def sign_out(request: Request, response: Response) -> None:
+        if token := request.cookies.get(SESSION_COOKIE):
+            accounts.end_session(token)
+        response.delete_cookie(SESSION_COOKIE)
+
+    @app.post("/users", status_code=201)
+    def sign_up(request: Request, response: Response, credentials: Credentials) -> SessionInfo:
+        sign_ups.count(request.client.host if request.client else "")
+        if not accounts.can_sign_up():
+            raise HTTPException(403, "New accounts are switched off.")
+        user = accounts.create(credentials.username, credentials.password.get_secret_value())
+        if user is None:
+            raise HTTPException(409, "That user name is taken. Please choose another one.")
+        return signed_in(response, user)
 
     def demo() -> Dataset:
         tables = database.list_tables(settings.allowed_tables)
@@ -163,11 +247,16 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             examples=DEMO_EXAMPLES,
         )
 
-    def find(dataset_id: str) -> Dataset:
-        dataset = demo() if dataset_id == DEMO_ID else store.get(dataset_id)
+    def find(user: User, dataset_id: str) -> Dataset:
+        # The same reply for data that does not exist and data that belongs to someone else.
+        dataset = demo() if dataset_id == DEMO_ID else store.get(user, dataset_id)
         if dataset is None:
             raise HTTPException(404, "That dataset no longer exists.")
         return dataset
+
+    def changed(done: bool) -> None:
+        if not done:
+            raise HTTPException(404, "That dataset does not exist, or it is not yours to change.")
 
     # Plain "def" routes: FastAPI runs them in a thread pool, so a slow call blocks no one.
     @app.post(
@@ -178,28 +267,26 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             504: {"model": ErrorResponse, "description": "The query timed out"},
         },
     )
-    def ask(request: AskRequest) -> AskResponse:
+    def ask(user: SignedIn, request: AskRequest) -> AskResponse:
         source = None
         if request.dataset != DEMO_ID:
-            dataset = find(request.dataset)
+            dataset = find(user, request.dataset)
             rules = IMPORTED_RULES
             if dataset.rules:
                 rules += f"\n\nThe owner of the data adds:\n{dataset.rules}"
             source = Source(dataset.id, [table.name for table in dataset.tables], rules)
-        return pipeline.ask(request.question, request.clarifications, source)
+        questions.count(user.id)
+        return pipeline.ask(
+            request.question, request.clarifications, source, history=request.history
+        )
 
     @app.get("/datasets")
-    def list_datasets() -> DatasetList:
-        try:
-            return DatasetList(datasets=[demo(), *store.list_all()], can_import=True)
-        except (DatabaseUnavailable, ImportProblem):
-            # The demo still works if only the import role is missing. If the whole database
-            # is down, this raises again and the reply is 503.
-            logger.warning("Imported data is not available. See the README about upgrading.")
-            return DatasetList(datasets=[demo()], can_import=False)
+    def list_datasets(user: SignedIn) -> DatasetList:
+        return DatasetList(datasets=[demo(), *store.list_all(user)])
 
     @app.post("/datasets/files", status_code=201, responses=IMPORT_ERRORS)
     def import_files(
+        user: SignedIn,
         files: Annotated[list[UploadFile], File()],
         name: Annotated[str, Form(max_length=80)] = "",
     ) -> Dataset:
@@ -215,10 +302,10 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             raise ImportProblem(f"Choose up to {MAX_FILES} files at a time.")
         first = PurePath((files[0].filename or "data").replace("\\", "/"))
         source = first.name if len(files) == 1 else f"{len(files)} files"
-        return store.add(name.strip() or first.stem[:80] or "My data", source[:120], tables)
+        return store.add(user, name.strip() or first.stem[:80] or "My data", source[:120], tables)
 
     @app.post("/datasets/postgres", status_code=201, responses=IMPORT_ERRORS)
-    def import_postgres(request: PostgresImport) -> Dataset:
+    def import_postgres(user: SignedIn, request: PostgresImport) -> Dataset:
         tables = read_postgres(
             request.host,
             request.port,
@@ -229,26 +316,39 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             settings.import_max_rows,
         )
         source = f"PostgreSQL: {request.database}"
-        return store.add(request.name.strip() or request.database[:80], source, tables)
+        return store.add(user, request.name.strip() or request.database[:80], source, tables)
 
     @app.get("/datasets/{dataset_id}/tables/{table_name}")
-    def preview(dataset_id: str, table_name: str) -> Preview:
-        dataset = find(dataset_id)
-        if table_name not in {table.name for table in dataset.tables}:
+    def preview(user: SignedIn, dataset_id: str, table_name: str) -> Preview:
+        dataset = find(user, dataset_id)
+        table = next((table for table in dataset.tables if table.name == table_name), None)
+        if table is None:
             raise HTTPException(404, "That table does not exist.")
         schema = "public" if dataset.built_in else dataset.id
-        result = database.first_rows(schema, table_name, 20)
+        private = dataset.private_columns.get(table_name, [])
+        columns = [column.name for column in table.columns if column.name not in private]
+        result = database.first_rows(schema, table_name, columns, 20)
         return Preview(columns=result.columns, rows=result.rows)
 
     @app.put("/datasets/{dataset_id}/rules", status_code=204)
-    def save_rules(dataset_id: str, request: DatasetRules) -> None:
-        if not store.set_rules(dataset_id, request.rules):
-            raise HTTPException(404, "That dataset no longer exists.")
+    def save_rules(user: SignedIn, dataset_id: str, request: DatasetRules) -> None:
+        changed(store.set_rules(user, dataset_id, request.rules))
+
+    @app.put("/datasets/{dataset_id}/sharing", status_code=204)
+    def save_sharing(user: SignedIn, dataset_id: str, request: DatasetSharing) -> None:
+        changed(store.set_shared(user, dataset_id, request.shared))
+
+    @app.put(
+        "/datasets/{dataset_id}/private-columns",
+        status_code=204,
+        responses={400: {"model": ErrorResponse}},
+    )
+    def save_private_columns(user: SignedIn, dataset_id: str, request: PrivateColumns) -> None:
+        changed(store.set_private_columns(user, dataset_id, request.private_columns))
 
     @app.delete("/datasets/{dataset_id}", status_code=204)
-    def delete_dataset(dataset_id: str) -> None:
-        if not store.delete(dataset_id):
-            raise HTTPException(404, "That dataset does not exist or cannot be deleted.")
+    def delete_dataset(user: SignedIn, dataset_id: str) -> None:
+        changed(store.delete(user, dataset_id))
 
     @app.get("/health", responses={503: {"model": ErrorResponse}})
     def health() -> Health:

@@ -10,7 +10,42 @@
     <script type="module" src="/static/app.js"></script>
   </head>
   <body>
-    <aside id="sidebar" aria-label="Your data">
+    <noscript><p>This page needs JavaScript to work.</p></noscript>
+    <main id="sign-in" hidden>
+      <div class="hero">
+        <div class="hero-text">
+          <img src="/static/icon.svg" alt="" width="64" height="64">
+          <h1>Text to SQL <em>Query AI Assistant</em></h1>
+          <p>
+            Ask questions about your data in plain English, and get answers, charts and the SQL
+            behind them.
+          </p>
+        </div>
+        <form id="sign-in-form">
+          <h2 id="sign-in-title">Sign in</h2>
+          <label class="field">User name
+            <input type="text" name="username" required minlength="3" maxlength="30"
+              pattern="[A-Za-z0-9_.\-]+" title="Letters, numbers, dots, dashes and underscores"
+              autocomplete="username" autocapitalize="none" spellcheck="false">
+          </label>
+          <label class="field">Password
+            <input type="password" name="password" required minlength="10" maxlength="200"
+              autocomplete="current-password" aria-describedby="password-hint">
+          </label>
+          <p id="password-hint" class="note" hidden>
+            At least 10 characters. It cannot be reset, so keep it somewhere safe.
+          </p>
+          <p class="error" role="alert" hidden></p>
+          <button type="submit" id="sign-in-submit" class="primary wide">Sign in</button>
+          <p id="switch-line">
+            <span id="switch-text">New here?</span>
+            <button type="button" id="switch" class="link">Create an account</button>
+          </p>
+        </form>
+      </div>
+    </main>
+
+    <aside id="sidebar" aria-label="Your data" hidden>
       <div class="brand">
         <img src="/static/icon.svg" alt="" width="46" height="46">
         <h1>Text to SQL <span>Query AI Assistant</span></h1>
@@ -21,10 +56,14 @@
       <ul id="datasets" aria-labelledby="datasets-title"></ul>
       <button type="button" id="show-demo" class="side-button" hidden>Show Demo shop again</button>
       <button type="button" id="theme" class="side-button">Dark theme</button>
+      <div id="account">
+        <span>Signed in as <strong id="username"></strong></span>
+        <button type="button" id="sign-out" class="link">Sign out</button>
+      </div>
     </aside>
     <div id="backdrop" hidden></div>
 
-    <div id="page">
+    <div id="page" hidden>
       <header>
         <button type="button" id="open-sidebar" class="icon-button phone-only" aria-label="Choose data" aria-expanded="false" aria-controls="sidebar">☰</button>
         <div class="current">
@@ -66,7 +105,6 @@
           <ul id="examples" aria-labelledby="examples-title"></ul>
         </section>
         <div id="messages" role="log" aria-label="Conversation" tabindex="-1"></div>
-        <noscript><p>This page needs JavaScript to work.</p></noscript>
       </main>
 
       <footer>
@@ -88,8 +126,8 @@
           <button type="submit" id="send" class="primary">Send</button>
         </form>
         <p id="hint">
-          Each new question is separate. I do not remember earlier questions, and chats are not
-          saved. AI can make mistakes, so check important figures. If you use the
+          You can ask follow-up questions, such as “and by country?”. Chats are not saved. AI can
+          make mistakes, so check important figures. If you use the
           microphone, your browser may send the sound to its own speech service, such as Google.
         </p>
       </footer>
@@ -151,16 +189,31 @@
       <label class="field">Table <select id="view-table"></select></label>
       <p id="view-info" class="note"></p>
       <div id="view-rows"></div>
-      <form id="rules-form">
-        <label class="field" for="rules">Tell the assistant about this data <span class="optional">(optional)</span></label>
-        <textarea id="rules" rows="3" maxlength="3000"
-          placeholder="For example: amount is in rupees. Ignore rows where status is test."></textarea>
-        <div class="row">
-          <button type="submit">Save</button>
-          <span id="rules-status" class="note" role="status"></span>
-        </div>
-      </form>
-      <button type="button" id="delete-data" class="danger">Delete this data</button>
+      <div id="owner-only">
+        <section aria-labelledby="permissions-title">
+          <h3 id="permissions-title">Who can use this data</h3>
+          <label class="check">
+            <input type="checkbox" id="shared">
+            Let every account on this site ask questions about it
+          </label>
+          <h3>Private columns</h3>
+          <p class="note">
+            Tick a column to hide it. The AI and the people you share with cannot see it or use it.
+          </p>
+          <div id="private-columns"></div>
+          <p id="permissions-status" class="note" role="status"></p>
+        </section>
+        <form id="rules-form">
+          <label class="field" for="rules">Tell the assistant about this data <span class="optional">(optional)</span></label>
+          <textarea id="rules" rows="3" maxlength="3000"
+            placeholder="For example: amount is in rupees. Ignore rows where status is test."></textarea>
+          <div class="row">
+            <button type="submit">Save</button>
+            <span id="rules-status" class="note" role="status"></span>
+          </div>
+        </form>
+        <button type="button" id="delete-data" class="danger">Delete this data</button>
+      </div>
     </dialog>
 
     <dialog id="delete-dialog" aria-labelledby="delete-title">

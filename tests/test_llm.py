@@ -8,8 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from app.llm import GeminiLLM, LLMError
+from app.llm import GeminiLLM, LLMError, LLMWithBackup
 from app.schemas import Analysis, AnswerText
+from tests.fakes import FakeLLM, clear, outage, unanswerable
 
 KEY = "secret-key-for-tests"
 
@@ -154,3 +155,28 @@ def test_an_ambiguous_analysis_needs_a_question_and_two_to_four_options():
             Analysis.model_validate(base | broken)
     with pytest.raises(ValidationError):
         Analysis.model_validate(base | {"clarifying_question": " ", "options": [option] * 2})
+
+
+# --- The backup model ---
+
+
+def test_the_backup_answers_when_the_first_model_fails_and_the_first_rests():
+    now = [0.0]
+    first = FakeLLM(clear(), outage(), clear())
+    backup = FakeLLM(unanswerable(), unanswerable())
+    llm = LLMWithBackup(first, backup, clock=lambda: now[0])
+
+    def status():
+        return llm.generate("", "", Analysis).status
+
+    assert status() == "clear"
+    assert status() == "unanswerable"
+    assert status() == "unanswerable"  # straight to the backup, without waiting again
+    assert len(first.calls) == 2
+    now[0] = 61
+    assert status() == "clear"
+
+
+def test_both_models_failing_is_an_error():
+    with pytest.raises(LLMError):
+        LLMWithBackup(FakeLLM(outage()), FakeLLM(outage())).generate("", "", Analysis)

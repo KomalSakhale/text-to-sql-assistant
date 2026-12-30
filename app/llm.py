@@ -1,6 +1,8 @@
 """Gemini client behind a small interface that tests can fake."""
 
 import logging
+import time
+from collections.abc import Callable
 from typing import Any, Protocol, TypeVar
 
 import httpx
@@ -24,6 +26,31 @@ class LLM(Protocol):
     def generate(self, system: str, prompt: str, output: type[Output]) -> Output:
         """Return a validated instance of `output`, or raise LLMError."""
         ...
+
+
+# After a failure, questions go straight to the backup for this long.
+REST_SECONDS = 60
+
+
+class LLMWithBackup:
+    """Uses the backup model when the first one fails, so that one overloaded model is no outage."""
+
+    def __init__(
+        self, first: LLM, backup: LLM, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self._first = first
+        self._backup = backup
+        self._clock = clock
+        self._resting_until = float("-inf")
+
+    def generate(self, system: str, prompt: str, output: type[Output]) -> Output:
+        if self._clock() >= self._resting_until:
+            try:
+                return self._first.generate(system, prompt, output)
+            except LLMError as error:
+                logger.warning("Using the backup model: %s", error)
+                self._resting_until = self._clock() + REST_SECONDS
+        return self._backup.generate(system, prompt, output)
 
 
 class GeminiLLM:

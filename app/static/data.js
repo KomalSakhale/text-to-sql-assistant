@@ -1,8 +1,14 @@
 // The side panel, and the windows for adding and viewing data.
 
-import { byId, element, readableName, resultTable } from "/static/dom.js";
-
-const UNREACHABLE = "I cannot reach the server. Check that it is running, then try again.";
+import {
+  byId,
+  element,
+  readableName,
+  resultTable,
+  send,
+  sendForm,
+  showProblem,
+} from "/static/dom.js";
 
 let datasets = [];
 let current = null;
@@ -16,22 +22,6 @@ export async function startData(changed) {
 }
 
 // --- Talking to the server ---
-
-async function send(path, options) {
-  let response;
-  try {
-    response = await fetch(path, options);
-  } catch {
-    throw new Error(UNREACHABLE);
-  }
-  if (response.status === 204) return null;
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const known = typeof body.detail === "string";
-    throw new Error(known ? body.detail : "Something in the form is missing or not valid.");
-  }
-  return body;
-}
 
 const asJson = (method, body) => ({
   method,
@@ -47,8 +37,6 @@ export async function refresh(wantedId = current?.id) {
     const hideDemo = own.length > 0 && localStorage.getItem("hide-demo") === "yes";
     datasets = hideDemo ? own : reply.datasets;
     byId("show-demo").hidden = !hideDemo;
-    byId("add-data").disabled = !reply.can_import;
-    byId("add-data").title = reply.can_import ? "" : "Importing is not set up. See the README.";
     select(datasets.find((dataset) => dataset.id === wantedId) ?? datasets[0]);
   } catch (error) {
     byId("current-name").textContent = "Your data is not available";
@@ -66,6 +54,15 @@ function describe({ tables }) {
   return `${count(tables.length, "table")}, ${count(rows, "row")}`;
 }
 
+function origin(dataset) {
+  if (dataset.built_in) return dataset.source;
+  if (!dataset.mine) return `Shared by ${dataset.owner}`;
+  return dataset.shared ? `${dataset.source}, shared` : dataset.source;
+}
+
+// The demo can only leave the list when there is something else to show.
+const canDelete = (dataset) => (dataset.built_in ? datasets.length > 1 : dataset.mine);
+
 function select(dataset) {
   const changed = dataset.id !== current?.id;
   current = dataset;
@@ -79,7 +76,7 @@ function select(dataset) {
         "button",
         { type: "button" },
         element("strong", { text: item.name }),
-        element("span", { text: item.source }),
+        element("span", { text: origin(item) }),
         element("span", { text: describe(item) }),
       );
       button.setAttribute("aria-current", String(item.id === dataset.id));
@@ -87,7 +84,7 @@ function select(dataset) {
         select(item);
         showSidebar(false);
       });
-      return element("li", {}, button, ...(datasets.length > 1 || !item.built_in ? [deleteButton(item)] : []));
+      return element("li", {}, button, ...(canDelete(item) ? [deleteButton(item)] : []));
     }),
   );
   if (changed) onChange(dataset);
@@ -177,12 +174,6 @@ function chooseSource(useFiles) {
 byId("choose-files").addEventListener("click", () => chooseSource(true));
 byId("choose-database").addEventListener("click", () => chooseSource(false));
 
-function showProblem(form, message) {
-  const box = form.querySelector(".error");
-  box.textContent = message;
-  box.hidden = !message;
-}
-
 function setFiles(files) {
   chosen = [...files];
   byId("chosen").replaceChildren(
@@ -214,23 +205,12 @@ for (const type of ["dragover", "drop"]) {
 }
 
 async function runImport(form, path, options) {
-  const button = form.querySelector("[type=submit]");
-  const label = button.textContent;
-  button.disabled = true;
-  button.textContent = "Importing…";
-  showProblem(form, "");
-  try {
-    const dataset = await send(path, options);
-    await refresh(dataset.id);
-    databaseForm.reset();
-    addDialog.close();
-    showData(dataset);
-  } catch (error) {
-    showProblem(form, error.message);
-  } finally {
-    button.disabled = false;
-    button.textContent = label;
-  }
+  const dataset = await sendForm(form, path, options, "Importing…");
+  if (!dataset) return;
+  await refresh(dataset.id);
+  databaseForm.reset();
+  addDialog.close();
+  showData(dataset);
 }
 
 filesForm.addEventListener("submit", (event) => {
@@ -274,8 +254,8 @@ function showData(dataset) {
   );
   byId("rules").value = dataset.rules;
   byId("rules-status").textContent = "";
-  byId("rules-form").hidden = dataset.built_in;
-  byId("delete-data").hidden = dataset.built_in;
+  byId("owner-only").hidden = !dataset.mine;
+  if (dataset.mine) showPermissions(dataset);
   viewDialog.showModal();
   showTable();
 }
@@ -284,8 +264,10 @@ async function showTable() {
   const dataset = viewed;
   const table = dataset.tables.find(({ name }) => name === tablePicker.value);
   const shown = table.rows > 20 ? ". These are the first 20." : "";
+  const hidden = dataset.private_columns[table.name]?.length ?? 0;
+  const kept = hidden ? ` (${hidden} private, not shown)` : "";
   byId("view-info").textContent =
-    `${count(table.columns.length, "column")}, ${count(table.rows, "row")}${shown}`;
+    `${count(table.columns.length, "column")}${kept}, ${count(table.rows, "row")}${shown}`;
   let content;
   try {
     const preview = await send(`/datasets/${dataset.id}/tables/${table.name}`);
@@ -299,6 +281,62 @@ async function showTable() {
   }
 }
 tablePicker.addEventListener("change", showTable);
+
+// --- Permissions ---
+
+function showPermissions(dataset) {
+  byId("shared").checked = dataset.shared;
+  byId("permissions-status").textContent = "";
+  byId("private-columns").replaceChildren(
+    ...dataset.tables.map((table) => {
+      const boxes = table.columns.map(({ name }) => {
+        const box = element("input", { type: "checkbox", name: table.name, value: name });
+        box.checked = dataset.private_columns[table.name]?.includes(name) ?? false;
+        return element("label", { className: "check" }, box, readableName(name));
+      });
+      return element(
+        "fieldset",
+        {},
+        element("legend", { text: readableName(table.name) }),
+        ...boxes,
+      );
+    }),
+  );
+}
+
+async function savePermission(dataset, path, body) {
+  const status = byId("permissions-status");
+  status.textContent = "Saving…";
+  try {
+    await send(`/datasets/${dataset.id}/${path}`, asJson("PUT", body));
+    Object.assign(dataset, body);
+    await refresh();
+    status.textContent = "Saved.";
+    return true;
+  } catch (error) {
+    status.textContent = error.message;
+    return false;
+  }
+}
+
+byId("shared").addEventListener("change", async ({ target }) => {
+  if (!(await savePermission(viewed, "sharing", { shared: target.checked }))) {
+    target.checked = !target.checked;
+  }
+});
+
+byId("private-columns").addEventListener("change", async ({ target }) => {
+  const dataset = viewed;
+  const chosen = {};
+  for (const box of byId("private-columns").querySelectorAll(":checked")) {
+    (chosen[box.name] ??= []).push(box.value);
+  }
+  if (await savePermission(dataset, "private-columns", { private_columns: chosen })) {
+    if (viewed === dataset) showTable();
+  } else {
+    target.checked = !target.checked;
+  }
+});
 
 byId("rules-form").addEventListener("submit", async (event) => {
   event.preventDefault();

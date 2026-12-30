@@ -60,6 +60,15 @@ class Clarification(BaseModel):
     answer: UserText
 
 
+class Turn(BaseModel):
+    """An earlier question that was answered, so that a follow-up can refer to it."""
+
+    question: UserText
+    clarifications: list[Clarification] = Field(default=[], max_length=10)
+    sql: str = Field(max_length=10_000)
+    answer: str = Field(max_length=4000)
+
+
 DEMO_ID = "demo"
 
 
@@ -67,6 +76,9 @@ class AskRequest(BaseModel):
     dataset: str = Field(default=DEMO_ID, max_length=40, description="An id from GET /datasets.")
     question: UserText
     clarifications: list[Clarification] = Field(default=[], max_length=10)
+    history: list[Turn] = Field(
+        default=[], max_length=3, description="The last answered questions, oldest first."
+    )
 
 
 class Answered(BaseModel):
@@ -126,15 +138,41 @@ class Dataset(BaseModel):
     examples: list[str] = Field(description="Questions to try.")
     notes: list[str] = Field(default=[], description="How unclear values were read.")
     rules: str = Field(default="", description="What the user told the assistant about the data.")
+    owner: str = ""
+    mine: bool = Field(default=False, description="True when this user may change or delete it.")
+    shared: bool = Field(default=False, description="True when every account can ask about it.")
+    private_columns: dict[str, list[str]] = Field(
+        default={}, description="For each table, the columns that the AI cannot see."
+    )
 
 
 class DatasetList(BaseModel):
     datasets: list[Dataset]
-    can_import: bool
 
 
 class DatasetRules(BaseModel):
     rules: Annotated[str, StringConstraints(strip_whitespace=True, max_length=3000)]
+
+
+class DatasetSharing(BaseModel):
+    shared: bool
+
+
+class PrivateColumns(BaseModel):
+    private_columns: dict[str, list[str]]
+
+
+class Credentials(BaseModel):
+    username: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, to_lower=True, pattern=r"^[A-Za-z0-9_.-]{3,30}$"),
+    ]
+    password: SecretStr = Field(min_length=10, max_length=200)
+
+
+class SessionInfo(BaseModel):
+    username: str | None = Field(description="Null when nobody is signed in.")
+    can_sign_up: bool
 
 
 class Preview(BaseModel):

@@ -11,6 +11,55 @@ export function element(tag, { text, ...properties } = {}, ...children) {
 
 export const byId = (id) => document.getElementById(id);
 
+const UNREACHABLE = "I cannot reach the server. Check that it is running, then try again.";
+
+// The sign-in ran out, or it was ended in another tab. Loading again shows the sign-in page.
+export function checkSignedIn(response) {
+  if (response.status === 401) location.reload();
+}
+
+export async function send(path, options) {
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch {
+    throw new Error(UNREACHABLE);
+  }
+  if (path !== "/session") checkSignedIn(response);
+  if (response.status === 204) return null;
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const known = typeof body.detail === "string";
+    throw new Error(known ? body.detail : "Something in the form is missing or not valid.");
+  }
+  return body;
+}
+
+export function showProblem(form, message) {
+  const box = form.querySelector(".error");
+  box.textContent = message;
+  box.hidden = !message;
+}
+
+// Sends a form's request with its button switched off. Returns the reply, or null after
+// showing the problem in the form.
+export async function sendForm(form, path, options, busyText) {
+  const button = form.querySelector("[type=submit]");
+  const label = button.textContent;
+  button.disabled = true;
+  if (busyText) button.textContent = busyText;
+  showProblem(form, "");
+  try {
+    return (await send(path, options)) ?? {};
+  } catch (error) {
+    showProblem(form, error.message);
+    return null;
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
 export function resultTable({ columns, rows }, caption = "Result") {
   const numeric = columns.map((_, i) => rows.some((row) => typeof row[i] === "number"));
   const className = (i) => (numeric[i] ? "number" : "");
@@ -46,7 +95,7 @@ export function readableName(name) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function readableValue(value, column) {
+export function readableValue(value, column) {
   if (value === null) return "–";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "number") {

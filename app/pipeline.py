@@ -18,6 +18,7 @@ from app.schemas import (
     Failed,
     NeedsClarification,
     SQLDraft,
+    Turn,
     Unanswerable,
 )
 from app.validator import SQLRejected, validate
@@ -69,8 +70,10 @@ class Pipeline:
         question: str,
         clarifications: Sequence[Clarification],
         source: Source | None = None,
+        *,
+        history: Sequence[Turn] = (),
     ) -> AskResponse:
-        analysis = self.analyse(question, clarifications, source)
+        analysis = self.analyse(question, clarifications, source, history=history)
         if analysis.status == "unanswerable":
             return Unanswerable(message=analysis.reasoning)
 
@@ -80,11 +83,13 @@ class Pipeline:
                 question=analysis.clarifying_question or "", options=analysis.options
             )
 
-        run = self.run(question, clarifications, source, must_assume=must_assume)
+        run = self.run(question, clarifications, source, must_assume=must_assume, history=history)
         if run.problem or run.result is None:
             return run.problem or Failed(message="No working query could be built.")
 
-        system, prompt = prompts.answer_prompt(question, clarifications, run.sql, run.result)
+        system, prompt = prompts.answer_prompt(
+            question, clarifications, run.sql, run.result, history
+        )
         answer = self._llm.generate(system, prompt, AnswerText).answer
         return Answered(
             answer=answer,
@@ -100,11 +105,13 @@ class Pipeline:
         question: str,
         clarifications: Sequence[Clarification],
         source: Source | None = None,
+        *,
+        history: Sequence[Turn] = (),
     ) -> Analysis:
         source = source or self._demo
         schema = self._database.describe_schema(source.tables, source.schema)
         system, prompt = prompts.analysis_prompt(
-            schema, question, clarifications, self._today(), rules=source.rules
+            schema, question, clarifications, self._today(), rules=source.rules, history=history
         )
         return self._llm.generate(system, prompt, Analysis)
 
@@ -115,6 +122,7 @@ class Pipeline:
         source: Source | None = None,
         *,
         must_assume: bool = False,
+        history: Sequence[Turn] = (),
     ) -> QueryRun:
         """Write the SQL, validate it and run it, with one repair attempt."""
         source = source or self._demo
@@ -126,6 +134,7 @@ class Pipeline:
             self._today(),
             must_assume=must_assume,
             rules=source.rules,
+            history=history,
         )
         prompt = first_prompt
         problem: Blocked | Failed | None = None

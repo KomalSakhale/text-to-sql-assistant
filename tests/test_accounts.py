@@ -1,0 +1,198 @@
+"""Accounts, sign-ins and limits, through HTTP and a real database."""
+
+from contextlib import contextmanager
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from psycopg.rows import dict_row
+
+from app.accounts import Accounts
+from app.config import get_settings
+from app.limits import Limiter, TooMany
+from app.main import create_app
+from tests.conftest import PASSWORD, sign_up
+from tests.fakes import FakeLLM
+
+
+@pytest.fixture
+def start():
+    clients = []
+
+    def start(**settings):
+        app = create_app(get_settings().model_copy(update=settings), FakeLLM())
+        client = TestClient(app, raise_server_exceptions=False)
+        client.__enter__()
+        clients.append(client)
+        return client
+
+    yield start
+    for client in clients:
+        client.__exit__(None, None, None)
+
+
+@pytest.fixture
+def store():
+    url = get_settings().import_database_url.get_secret_value()
+    with psycopg.connect(url, autocommit=True) as connection:
+        yield connection
+
+
+def sign_in(client, name, password=PASSWORD):
+    return client.post("/session", json={"username": name, "password": password})
+
+
+def test_sign_up_sign_out_and_sign_in(start):
+    client = start()
+    assert client.get("/session").json() == {"username": None, "can_sign_up": True}
+    name = sign_up(client)
+    assert client.get("/session").json()["username"] == name
+
+    assert client.delete("/session").status_code == 204
+    assert client.get("/datasets").status_code == 401
+
+    assert sign_in(client, name, "not the password").status_code == 401
+    assert client.get("/session").json()["username"] is None
+    assert sign_in(client, f"  {name.upper()} ").status_code == 200
+    assert client.get("/datasets").status_code == 200
+
+
+def test_everything_but_the_page_needs_a_sign_in(start):
+    client = start()
+    file = {"files": ("a.csv", "a\n1\n")}
+    details = {"host": "h", "database": "d", "user": "u"}
+    for method, path, body in [
+        ("GET", "/datasets", {}),
+        ("POST", "/ask", {"json": {"question": "q"}}),
+        ("POST", "/datasets/files", {"files": file}),
+        ("POST", "/datasets/postgres", {"json": details}),
+        ("GET", "/datasets/demo/tables/orders", {}),
+        ("PUT", "/datasets/x/rules", {"json": {"rules": ""}}),
+        ("PUT", "/datasets/x/sharing", {"json": {"shared": True}}),
+        ("PUT", "/datasets/x/private-columns", {"json": {"private_columns": {}}}),
+        ("DELETE", "/datasets/x", {}),
+    ]:
+        assert client.request(method, path, **body).status_code == 401, path
+    # Fails when a route is added without being listed above.
+    routes = {p for p in client.get("/openapi.json").json()["paths"]}
+    assert len(routes - {"/session", "/users", "/health"}) == 9
+
+
+def test_a_signed_out_token_no_longer_works(start):
+    client = start()
+    sign_up(client)
+    token = client.cookies["session"]
+    client.delete("/session")
+    client.cookies.set("session", token)
+    assert client.get("/datasets").status_code == 401
+
+
+def test_an_expired_session_no_longer_works(start, store):
+    client = start()
+    name = sign_up(client)
+    store.execute(
+        "UPDATE assistant_data.sessions SET expires_at = now() WHERE user_id ="
+        " (SELECT id FROM assistant_data.users WHERE username = %s)",
+        [name],
+    )
+    assert client.get("/datasets").status_code == 401
+
+
+def test_the_cookie_is_protected(start):
+    for secure in (False, True):
+        client = start(secure_cookie=secure)
+        response = client.post("/users", json={"username": f"c{id(client)}", "password": PASSWORD})
+        cookie = response.headers["set-cookie"].lower()
+        assert "httponly" in cookie
+        assert "samesite=strict" in cookie
+        assert ("secure" in cookie) is secure
+
+
+def test_neither_passwords_nor_tokens_are_stored(start, store):
+    client = start()
+    name = sign_up(client)
+    [user] = store.execute("SELECT * FROM assistant_data.users WHERE username = %s", [name])
+    sessions = store.execute("SELECT * FROM assistant_data.sessions").fetchall()
+    assert PASSWORD not in str(user)
+    assert client.cookies["session"] not in str(sessions)
+
+
+def test_the_role_that_runs_llm_sql_cannot_read_accounts(raw_connection):
+    for table in ("users", "sessions"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            raw_connection.execute(f"SELECT * FROM assistant_data.{table}")
+
+
+@pytest.mark.parametrize(
+    ("username", "password"), [("ab", PASSWORD), ("a b c", PASSWORD), ("someone", "short")]
+)
+def test_unusable_names_and_passwords(start, username, password):
+    response = start().post("/users", json={"username": username, "password": password})
+    assert response.status_code == 422
+
+
+def test_a_name_can_be_used_once(start):
+    client = start()
+    name = sign_up(client)
+    body = {"username": name.upper(), "password": "another password"}
+    assert client.post("/users", json=body).status_code == 409
+
+
+def test_sign_up_can_be_switched_off(start):
+    sign_up(start())
+    closed = start(allow_sign_up=False)
+    assert closed.get("/session").json()["can_sign_up"] is False
+    body = {"username": "late_guest", "password": PASSWORD}
+    assert closed.post("/users", json=body).status_code == 403
+
+
+def test_guessing_a_password_is_limited(start):
+    client = start()
+    name = sign_up(client)
+    codes = [sign_in(client, name, f"wrong guess {n}").status_code for n in range(11)]
+    assert codes == [401] * 10 + [429]
+    # Even the right password has to wait, or the limit would confirm it.
+    assert sign_in(client, name).status_code == 429
+
+
+class OneTransaction:
+    """Storage whose changes are all undone at the end."""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    @contextmanager
+    def transaction(self):
+        yield self.connection
+
+
+def test_the_first_account_takes_over_data_from_before_accounts():
+    url = get_settings().import_database_url.get_secret_value()
+    with psycopg.connect(url, row_factory=dict_row) as connection:
+        connection.execute("LOCK TABLE assistant_data.users IN ACCESS EXCLUSIVE MODE")
+        connection.execute("DELETE FROM assistant_data.datasets")
+        connection.execute("DELETE FROM assistant_data.users")
+        connection.execute(
+            "INSERT INTO assistant_data.datasets (id, name, source, tables, examples, notes)"
+            " VALUES ('ds_old', 'Old', 'old.csv', '[]', '[]', '[]')"
+        )
+        accounts = Accounts(OneTransaction(connection), allow_sign_up=False)
+        assert accounts.can_sign_up()
+        first = accounts.create("first", PASSWORD)
+        assert not accounts.can_sign_up()
+        accounts.create("second", PASSWORD)
+        row = connection.execute("SELECT owner_id FROM assistant_data.datasets").fetchone()
+        assert row == {"owner_id": first.id}
+        connection.rollback()
+
+
+def test_limiter_counts_each_key_and_forgets_after_the_window():
+    now = [0.0]
+    limiter = Limiter(2, 60, "Wait.", clock=lambda: now[0])
+    limiter.count("a")
+    limiter.count("a")
+    limiter.count("b")
+    with pytest.raises(TooMany, match="Wait"):
+        limiter.count("a")
+    now[0] = 61
+    limiter.count("a")

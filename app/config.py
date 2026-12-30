@@ -13,9 +13,15 @@ class Settings(BaseSettings):
 
     gemini_api_key: SecretStr = SecretStr("")
     gemini_model: str = "gemini-helium"
+    gemini_backup_model: str = ""
     gemini_thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"] = "medium"
     gemini_timeout_seconds: float = Field(default=15, gt=0)
-    gemini_max_attempts: int = Field(default=3, ge=1, le=5)
+    gemini_max_attempts: int = Field(default=2, ge=1, le=5)
+
+    allow_sign_up: bool = True
+    # Set to true behind HTTPS. A browser then never sends the sign-in over plain HTTP.
+    secure_cookie: bool = False
+    questions_per_hour: int = Field(default=60, ge=1)
 
     database_url: SecretStr = SecretStr(
         "postgresql://assistant_ro:assistant_ro_dev@127.0.0.1:5433/shop"

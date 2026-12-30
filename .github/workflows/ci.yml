@@ -17,8 +17,8 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - name: Install dependencies
         run: uv sync --locked
-      - name: Start the database
-        run: docker compose up -d --wait db
+      - name: Start the test database
+        run: docker compose up -d --wait db-test
       - name: Lint
         run: uv run ruff check .
       - name: Format check
@@ -27,4 +27,4 @@ jobs:
         run: uv run pytest
       - name: Database logs
         if: failure()
-        run: docker compose logs db
+        run: docker compose logs db-test

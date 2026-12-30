@@ -6,10 +6,10 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.conninfo import conninfo_to_dict
-from pydantic import SecretStr
 
 from app.config import get_settings
 from app.main import create_app
+from tests.conftest import sign_up
 from tests.fakes import FakeLLM, answer, clear, draft
 
 CSV = "City,Units,Sold On\nPune,5,2026-01-02\nPune,7,2026-01-03\nLima,2,2026-02-01\n"
@@ -24,7 +24,7 @@ def api():
         def request(self, method, url, **options):
             response = super().request(method, url, **options)
             if method == "POST" and "/datasets/" in str(url) and response.status_code == 201:
-                added.append(response.json()["id"])
+                added.append((self, response.json()["id"]))
             return response
 
     def start(*replies, **settings):
@@ -33,11 +33,12 @@ def api():
         client = Client(app, raise_server_exceptions=False)
         client.__enter__()
         clients.append(client)
+        sign_up(client)
         return client, llm
 
     yield start
-    for dataset_id in added:
-        clients[0].delete(f"/datasets/{dataset_id}")
+    for client, dataset_id in added:
+        client.delete(f"/datasets/{dataset_id}")
     for client in clients:
         client.__exit__(None, None, None)
 
@@ -71,7 +72,6 @@ def test_upload_list_preview_and_delete(api):
     assert "What is the average units for each city?" in dataset["examples"]
 
     listed = client.get("/datasets").json()
-    assert listed["can_import"] is True
     assert listed["datasets"][0]["id"] == "demo"
     assert dataset in listed["datasets"]
 
@@ -241,12 +241,103 @@ def test_other_websites_cannot_change_anything(api):
         assert response.status_code == 403
 
 
-def test_the_demo_is_protected_and_works_without_the_import_role(api):
-    url = SecretStr("postgresql://nobody:x@127.0.0.1:1/x")
-    client, _ = api(import_database_url=url, database_wait_seconds=0.5)
-    listed = client.get("/datasets").json()
-    assert listed["can_import"] is False
-    assert [dataset["id"] for dataset in listed["datasets"]] == ["demo"]
-    other, _ = api()
-    assert other.delete("/datasets/demo").status_code == 404
-    assert other.get("/datasets/demo/tables/app_users").status_code == 404
+def test_the_demo_is_protected(api):
+    client, _ = api()
+    assert client.delete("/datasets/demo").status_code == 404
+    assert client.get("/datasets/demo/tables/app_users").status_code == 404
+
+
+# --- Permissions ---
+
+
+def test_data_is_only_visible_to_its_owner_until_it_is_shared(api):
+    asha, _ = api()
+    ravi, _ = api(clear(), draft("SELECT SUM(units) AS units FROM sales"), answer())
+    dataset = upload(asha, ("sales.csv", CSV)).json()["id"]
+    url = f"/datasets/{dataset}"
+
+    assert dataset not in ravi.get("/datasets").text
+    assert ask(ravi, dataset).status_code == 404
+    assert ravi.get(f"{url}/tables/sales").status_code == 404
+
+    assert asha.put(f"{url}/sharing", json={"shared": True}).status_code == 204
+    [shared] = [d for d in ravi.get("/datasets").json()["datasets"] if d["id"] == dataset]
+    assert (shared["mine"], shared["shared"]) == (False, True)
+    assert shared["owner"].startswith("user_")
+    assert ask(ravi, dataset).json()["rows"] == [[14]]
+
+    # Sharing lets others ask, and nothing else.
+    for response in (
+        ravi.delete(url),
+        ravi.put(f"{url}/rules", json={"rules": "x"}),
+        ravi.put(f"{url}/sharing", json={"shared": False}),
+        ravi.put(f"{url}/private-columns", json={"private_columns": {}}),
+    ):
+        assert response.status_code == 404
+    assert asha.put(f"{url}/sharing", json={"shared": False}).status_code == 204
+    assert ask(ravi, dataset).status_code == 404
+
+
+STAFF = "Name,City,Salary\nAsha,Pune,900\nRavi,Pune,700\nMeena,Lima,800\n"
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT salary FROM staff",
+        "SELECT * FROM staff",
+        "SELECT s FROM staff s",
+        "SELECT name FROM staff ORDER BY salary",
+        "SELECT name FROM staff WHERE salary > 750",
+        "SELECT AVG(salary) AS a FROM staff",
+        "WITH x AS (SELECT * FROM staff) SELECT name FROM x",
+    ],
+)
+def test_private_columns_are_out_of_reach(api, sql):
+    client, llm = api(clear(), draft(sql), draft(sql))
+    dataset = upload(client, ("staff.csv", STAFF)).json()["id"]
+    private = {"private_columns": {"staff": ["salary"]}}
+    assert client.put(f"/datasets/{dataset}/private-columns", json=private).status_code == 204
+
+    response = ask(client, dataset)
+    assert response.json()["status"] in {"failed", "blocked"}
+    assert "900" not in response.text
+    # The model is not even told that the column exists.
+    assert "salary" not in llm.calls[0][1]
+
+    preview = client.get(f"/datasets/{dataset}/tables/staff").json()
+    assert preview["columns"] == ["name", "city"]
+
+
+def test_private_columns_can_be_made_visible_again(api):
+    client, _ = api(clear(), draft("SELECT MAX(salary) AS top FROM staff"), answer())
+    dataset = upload(client, ("staff.csv", STAFF)).json()["id"]
+    url = f"/datasets/{dataset}/private-columns"
+    for columns in (["salary", "city"], []):
+        assert client.put(url, json={"private_columns": {"staff": columns}}).status_code == 204
+    assert ask(client, dataset).json()["rows"] == [[900]]
+
+    everything = {"private_columns": {"staff": ["name", "city", "salary"]}}
+    assert client.put(url, json=everything).status_code == 400
+    assert client.put(url, json={"private_columns": {"staff": ["nope"]}}).status_code == 400
+
+
+def test_personal_columns_start_as_private(api):
+    client, llm = api(clear(), draft("SELECT COUNT(*) AS n FROM people"), answer())
+    text = "Name,Work Email,Phone No,Pinned\nAsha,a@example.com,555-0101,1\n"
+    dataset = upload(client, ("people.csv", text)).json()
+    assert dataset["private_columns"] == {"people": ["work_email", "phone_no"]}
+    assert any("look personal" in note for note in dataset["notes"])
+    assert ask(client, dataset["id"]).json()["rows"] == [[1]]
+    assert all("a@example.com" not in part for _, *parts in llm.calls for part in parts)
+
+
+def test_people_who_share_the_data_do_not_see_private_column_names(api):
+    asha, _ = api()
+    ravi, _ = api()
+    dataset = upload(asha, ("staff.csv", STAFF)).json()["id"]
+    private = {"private_columns": {"staff": ["salary"]}}
+    asha.put(f"/datasets/{dataset}/private-columns", json=private)
+    asha.put(f"/datasets/{dataset}/sharing", json={"shared": True})
+    assert "salary" in asha.get("/datasets").text
+    assert "salary" not in ravi.get("/datasets").text

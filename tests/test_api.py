@@ -1,5 +1,7 @@
 """The full flow through HTTP, with a real database and a fake LLM."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -8,6 +10,7 @@ from app.config import get_settings
 from app.main import create_app
 from app.pipeline import UNSTATED_ASSUMPTION
 from app.schemas import Analysis, AnswerText, SQLDraft
+from tests.conftest import sign_up
 from tests.fakes import (
     TOP_PRODUCT_SQL,
     FakeLLM,
@@ -27,12 +30,14 @@ def api():
     """Start the app with scripted LLM replies. Settings can be overridden."""
     clients = []
 
-    def start(*replies, **settings):
+    def start(*replies, signed_in=True, **settings):
         llm = FakeLLM(*replies)
         app = create_app(get_settings().model_copy(update=settings), llm)
         client = TestClient(app, raise_server_exceptions=False)
         client.__enter__()
         clients.append(client)
+        if signed_in:
+            sign_up(client)
         return client, llm
 
     yield start
@@ -221,8 +226,42 @@ def test_invalid_requests_never_reach_the_llm(api, body):
     assert llm.calls == []
 
 
+def test_account_storage_down_is_503(api):
+    url = SecretStr("postgresql://nobody:hunter2@127.0.0.1:1/x")
+    client, _ = api(signed_in=False, import_database_url=url, database_wait_seconds=0.5)
+    client.cookies.set("session", "x")
+    for response in (ask(client), client.get("/session"), client.get("/datasets")):
+        assert response.status_code == 503
+        assert "hunter2" not in response.text
+
+
+def test_a_follow_up_sends_the_earlier_question_to_every_call(api):
+    client, llm = api(clear(), draft("SELECT 1 AS x"), answer())
+    turn = {
+        "question": "What was our revenue in 2026?",
+        "clarifications": [],
+        "sql": "SELECT 41 AS revenue",
+        "answer": "It was 41.",
+    }
+    body = {"question": "And in 2025?", "history": [turn]}
+    assert client.post("/ask", json=body).json()["status"] == "answered"
+    for _, _, prompt in llm.calls:
+        data = json.loads(prompt.split("<data>")[1].split("</data>")[0])
+        assert data["earlier"] == [turn]
+        assert data["question"] == "And in 2025?"
+    assert client.post("/ask", json=body | {"history": [turn] * 4}).status_code == 422
+
+
+def test_each_account_has_an_hourly_limit(api):
+    client, _ = api(unanswerable(), unanswerable(), questions_per_hour=1)
+    assert ask(client).status_code == 200
+    assert ask(client).status_code == 429
+    sign_up(client)
+    assert ask(client).status_code == 200
+
+
 def test_health_docs_and_chat_screen(api):
-    client, _ = api()
+    client, _ = api(signed_in=False)
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/docs").status_code == 200
     page = client.get("/")
@@ -236,6 +275,8 @@ def test_health_docs_and_chat_screen(api):
         "dom.js",
         "theme.js",
         "voice.js",
+        "auth.js",
+        "chart.js",
         "style.css",
         "icon.svg",
         "bin.svg",

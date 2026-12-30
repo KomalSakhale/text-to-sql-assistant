@@ -1,16 +1,23 @@
 // The chat: sending questions, answering clarifications and showing replies.
 
+import { startAuth } from "/static/auth.js";
+import { chartFor, drawChart } from "/static/chart.js";
 import { currentDataset, refresh, startData } from "/static/data.js";
-import { element, resultTable } from "/static/dom.js";
+import { checkSignedIn, element, resultTable } from "/static/dom.js";
 import { startVoice } from "/static/voice.js";
 
 const REQUEST_TIMEOUT_MS = 180_000;
 const SLOW_AFTER_MS = 12_000;
 const MAX_TEXT = 1000; // the API's limit for each piece of text
 
+const MAX_HISTORY = 3; // how many earlier questions a follow-up can refer to
+const MAX_SQL = 10_000;
+const MAX_ANSWER = 4000;
+
 const PROBLEMS = {
   404: "That data no longer exists. Choose other data on the left.",
   422: "I could not read that message. Please shorten or reword it and try again.",
+  429: "You have asked a lot of questions in the last hour. Please try again later.",
   502: "The AI service is not available right now. Please try again in a moment.",
   503: "I cannot reach the database right now. Please try again in a moment.",
   504: "That question took too long to work out. Try a narrower one, such as a single year or product.",
@@ -38,6 +45,8 @@ const stopVoice = startVoice({
 
 // The clarification being answered: { question, clarifications, asked, close }, or null.
 let pending = null;
+// The last answered questions, so that a follow-up such as "and by country?" makes sense.
+let history = [];
 // The request being waited for: an AbortController, or null.
 let running = null;
 
@@ -88,17 +97,18 @@ function submit(text) {
   }
   addUserMessage(text);
   if (pending) answerClarification(text);
-  else ask({ dataset: currentDataset().id, question: text, clarifications: [] });
+  else ask({ dataset: currentDataset().id, question: text, clarifications: [], history });
   return true;
 }
 
 function answerClarification(answer) {
-  const { dataset, question, clarifications, asked } = pending;
+  const { dataset, question, clarifications, history: earlier, asked } = pending;
   setPending(null);
   // The server keeps nothing, so the original question goes back with every answer so far.
   ask({
     dataset,
     question,
+    history: earlier,
     clarifications: [
       ...clarifications,
       { question: asked.slice(0, MAX_TEXT), answer: answer.slice(0, MAX_TEXT) },
@@ -124,6 +134,7 @@ async function ask(request) {
       body: JSON.stringify(request),
       signal: controller.signal,
     });
+    checkSignedIn(response);
     if (response.ok) {
       const reply = await response.json();
       show = () => showReply(reply, request);
@@ -155,6 +166,13 @@ async function ask(request) {
 function showReply(reply, request) {
   switch (reply.status) {
     case "answered":
+      if (reply.sql.length <= MAX_SQL) {
+        const { question, clarifications } = request;
+        const answer = reply.answer.slice(0, MAX_ANSWER);
+        history = [...history, { question, clarifications, sql: reply.sql, answer }].slice(
+          -MAX_HISTORY,
+        );
+      }
       return showAnswer(reply);
     case "needs_clarification":
       return showClarification(reply, request);
@@ -229,7 +247,7 @@ function showClarification(reply, request) {
 
 function showAnswer(reply) {
   const parts = [element("p", { className: "answer", text: reply.answer })];
-  if (reply.rows.length) parts.push(resultTable(reply));
+  if (reply.rows.length) parts.push(result(reply));
   if (reply.truncated) {
     parts.push(
       element("p", {
@@ -240,6 +258,49 @@ function showAnswer(reply) {
   }
   parts.push(explanation(reply));
   addMessage("from-assistant", ...parts);
+}
+
+// The table, with a chart in front of it when the rows suit one, and a download button.
+function result(reply) {
+  const table = resultTable(reply);
+  const tools = element("div", { className: "result-tools" });
+  const views = element("div", {}, table);
+  const chart = chartFor(reply);
+  if (chart) {
+    const drawn = drawChart(chart);
+    views.prepend(drawn);
+    const buttons = ["Chart", "Table"].map((text) => element("button", { type: "button", text }));
+    const show = (chosen) => {
+      drawn.hidden = chosen !== 0;
+      table.hidden = chosen !== 1;
+      buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(i === chosen)));
+    };
+    buttons.forEach((button, i) => button.addEventListener("click", () => show(i)));
+    show(0);
+    const choice = element("div", { className: "choice" }, ...buttons);
+    choice.setAttribute("role", "group");
+    choice.setAttribute("aria-label", "Show the result as");
+    tools.append(choice);
+  }
+  const download = element("button", { type: "button", className: "link", text: "Download CSV" });
+  download.addEventListener("click", () => downloadCsv(reply));
+  tools.append(download);
+  return element("div", { className: "result" }, tools, views);
+}
+
+function downloadCsv({ columns, rows }) {
+  const cell = (value) => {
+    let text = value === null ? "" : String(value);
+    // Excel would run text that starts like a formula.
+    if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  };
+  const lines = [columns, ...rows].map((row) => row.map(cell).join(","));
+  // The mark at the start tells Excel that the file is UTF-8.
+  const file = new Blob([`\uFEFF${lines.join("\r\n")}\r\n`], { type: "text/csv" });
+  const link = element("a", { href: URL.createObjectURL(file), download: "answer.csv" });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 function explanation({ assumptions, sql }) {
@@ -295,6 +356,7 @@ function clearChat() {
   running?.abort("new chat");
   setRunning(null);
   setPending(null);
+  history = [];
   page.messages.replaceChildren();
   page.welcome.hidden = false;
   page.input.value = "";
@@ -306,11 +368,13 @@ document.getElementById("new-chat").addEventListener("click", () => {
 });
 
 // Runs at the start and whenever other data is chosen. Old answers would be misleading then.
-startData((dataset) => {
+function showDataset(dataset) {
   clearChat();
   page.examples.replaceChildren(
     ...dataset.examples.map((text) =>
       element("li", {}, element("button", { type: "button", text })),
     ),
   );
-});
+}
+
+startAuth(() => startData(showDataset));

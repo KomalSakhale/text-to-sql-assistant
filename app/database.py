@@ -46,9 +46,16 @@ SCHEMA_QUERY = """
     JOIN pg_attribute AS a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
     WHERE c.relkind IN ('r', 'p', 'v', 'm')
       AND c.relname = ANY(%s)
-      AND has_table_privilege(c.oid, 'SELECT')
+      -- Leaves out private columns, together with their comments.
+      AND has_column_privilege(c.oid, a.attnum, 'SELECT')
     ORDER BY array_position(%s, c.relname::text), a.attnum
 """
+
+# PostgreSQL only names the table, which does not tell the LLM what to change.
+NO_ACCESS = (
+    "Permission denied. The query may only use the columns listed in the schema. Name each one, "
+    "and do not use * or a whole row."
+)
 
 # SQLSTATE classes that mean "the server is unusable", not "the query is wrong".
 OUTAGE_CODES = ("08", "28", "3D", "57P", "53300")
@@ -108,6 +115,8 @@ class Database:
             raise DatabaseUnavailable from error
         except errors.QueryCanceled as error:
             raise QueryTimeout from error
+        except errors.InsufficientPrivilege as error:
+            raise QueryFailed(NO_ACCESS) from error
         except psycopg.OperationalError as error:
             if error.sqlstate is None or error.sqlstate.startswith(OUTAGE_CODES):
                 raise DatabaseUnavailable from error
@@ -157,8 +166,12 @@ class Database:
             }
         return [(name, (counts[name] or (0,))[0], found) for name, found in columns.items()]
 
-    def first_rows(self, schema: str, table: str, count: int) -> QueryResult:
-        query = sql.SQL("SELECT * FROM {} LIMIT {}").format(sql.Identifier(schema, table), count)
+    def first_rows(
+        self, schema: str, table: str, columns: Collection[str], count: int
+    ) -> QueryResult:
+        query = sql.SQL("SELECT {} FROM {} LIMIT {}").format(
+            sql.SQL(", ").join(map(sql.Identifier, columns)), sql.Identifier(schema, table), count
+        )
         return self.run_query(query.as_string())
 
     def run_query(self, query: str) -> QueryResult:
