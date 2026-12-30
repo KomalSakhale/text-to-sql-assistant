@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ask your shop data</title>
+    <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>Ask your shop data</h1>
+      <button type="button" id="new-chat" class="quiet">New chat</button>
+    </header>
+
+    <main>
+      <section id="welcome">
+        <h2>What would you like to know?</h2>
+        <p>
+          Ask about products, customers, orders and sales in plain English. If your question
+          could mean more than one thing, I will check with you first.
+        </p>
+        <ul id="examples" aria-label="Example questions">
+          <li><button type="button">Show me the best performing product</button></li>
+          <li><button type="button">What was the total revenue for each month of 2026?</button></li>
+          <li><button type="button">Which customers have never placed an order?</button></li>
+          <li><button type="button">How many orders were refunded in each country?</button></li>
+        </ul>
+      </section>
+      <div id="messages" role="log" aria-label="Conversation" tabindex="-1"></div>
+      <noscript><p>This page needs JavaScript to work.</p></noscript>
+    </main>
+
+    <footer>
+      <div id="replying" hidden>
+        <span>You are answering the question above.</span>
+        <button type="button" id="ask-something-else" class="quiet">Ask something else</button>
+      </div>
+      <form id="form">
+        <label for="input" class="visually-hidden" id="input-label">Your question</label>
+        <textarea id="input" rows="1" maxlength="1000" autocomplete="off" autofocus
+          placeholder="Ask a question" aria-describedby="hint"></textarea>
+        <button type="submit" id="send">Send</button>
+      </form>
+      <p id="hint">
+        Each new question is separate. I do not remember earlier questions, and chats are not
+        saved. AI can make mistakes, so check important figures.
+      </p>
+    </footer>
+  </body>
+</html>

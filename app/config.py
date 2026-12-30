@@ -27,6 +27,7 @@ class Settings(BaseSettings):
         "orders",
         "order_items",
     )
+    database_wait_seconds: float = Field(default=5, gt=0)
     statement_timeout_ms: int = Field(default=5000, ge=100)
     max_rows: int = Field(default=200, ge=1)
 

@@ -126,11 +126,14 @@ def test_columns_are_reported_for_an_empty_result(database):
     assert (result.columns, result.rows) == (["name", "list_price"], [])
 
 
+def test_dates_do_not_depend_on_the_server_time_zone(database):
+    result = database.run_query("SELECT DATE_TRUNC('month', DATE '2026-03-15')")
+    assert result.rows == [["2026-03-01T00:00:00+00:00"]]
+
+
 def test_unreachable_database(database_url):
     url = "postgresql://nobody:wrong@127.0.0.1:1/none"
-    db = Database(url)
-    db._pool.timeout = 0.5
-    with db, pytest.raises(DatabaseUnavailable):
+    with Database(url, wait_seconds=0.5) as db, pytest.raises(DatabaseUnavailable):
         db.ping()
 
 

@@ -55,14 +55,21 @@ OUTAGE_CODES = ("08", "28", "3D", "57P", "53300")
 
 
 class Database:
-    def __init__(self, url: str, *, statement_timeout_ms: int = 5000, max_rows: int = 200) -> None:
+    def __init__(
+        self,
+        url: str,
+        *,
+        wait_seconds: float = 5,
+        statement_timeout_ms: int = 5000,
+        max_rows: int = 200,
+    ) -> None:
         self._statement_timeout_ms = statement_timeout_ms
         self._max_rows = max_rows
         self._pool = ConnectionPool(
             url,
             min_size=1,
             max_size=10,
-            timeout=5,
+            timeout=wait_seconds,
             open=False,
             kwargs={"connect_timeout": 5},
             # Replace connections that died, for example after a database restart.
@@ -89,8 +96,10 @@ class Database:
         try:
             with self._pool.connection() as connection:
                 connection.execute("SET TRANSACTION READ ONLY")
+                # UTC, so that dates and months do not depend on where the server runs.
                 connection.execute(
-                    "SELECT set_config('statement_timeout', %s, true)",
+                    "SELECT set_config('statement_timeout', %s, true),"
+                    " set_config('timezone', 'UTC', true)",
                     [str(self._statement_timeout_ms)],
                 )
                 yield connection
