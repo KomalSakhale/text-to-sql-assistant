@@ -1,4 +1,4 @@
-# Text to SQL AI Assistant
+# Text to SQL Query AI Assistant
 
 Add your own data, then ask questions about it in plain English. It takes CSV, TSV, Excel,
 JSON and SQLite files, and tables from a PostgreSQL database. The assistant works out what you

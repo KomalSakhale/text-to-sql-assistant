@@ -109,7 +109,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             yield
 
     app = FastAPI(
-        title="Text to SQL AI Assistant",
+        title="Text to SQL Query AI Assistant",
         description="Ask a PostgreSQL database questions in plain English. "
         "There is no login, so do not expose this API to a network.",
         lifespan=lifespan,

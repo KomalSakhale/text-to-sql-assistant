@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Ask your data</title>
+    <title>Text to SQL Query AI Assistant</title>
     <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/static/style.css">
     <script src="/static/theme.js"></script>
@@ -12,8 +12,8 @@
   <body>
     <aside id="sidebar" aria-label="Your data">
       <div class="brand">
-        <img src="/static/icon.svg" alt="" width="34" height="34">
-        <h1>Ask your data</h1>
+        <img src="/static/icon.svg" alt="" width="46" height="46">
+        <h1>Text to SQL <span>Query AI Assistant</span></h1>
         <button type="button" id="close-sidebar" class="icon-button phone-only" aria-label="Close menu">✕</button>
       </div>
       <button type="button" id="add-data" class="primary">+ Add data</button>
@@ -36,12 +36,34 @@
 
       <main>
         <section id="welcome">
-          <h2>What would you like to know?</h2>
-          <p>
-            Ask in plain English. If your question could mean more than one thing, I will check
-            with you first.
-          </p>
-          <ul id="examples" aria-label="Example questions"></ul>
+          <div class="hero">
+            <div class="hero-text">
+              <h2>Hello, I am your <em>Text to SQL Query AI Assistant</em></h2>
+              <p>
+                Ask about your data in plain English. I write the SQL, run it safely and explain
+                the answer. If your question could mean more than one thing, I check with you
+                first.
+              </p>
+            </div>
+            <ol class="steps" aria-label="An example of how I work">
+              <li>
+                <span class="step-name">You ask</span>
+                <span class="step-ask">Which product earned the most?</span>
+              </li>
+              <li>
+                <span class="step-name">I write SQL</span>
+                <code><b>SELECT</b> name, <b>SUM</b>(revenue)
+<b>FROM</b> sales <b>GROUP BY</b> name
+<b>ORDER BY</b> 2 <b>DESC LIMIT</b> 1</code>
+              </li>
+              <li>
+                <span class="step-name">You get the answer</span>
+                <span class="step-answer">Laptop Pro 14</span>
+              </li>
+            </ol>
+          </div>
+          <h3 id="examples-title">Try asking</h3>
+          <ul id="examples" aria-labelledby="examples-title"></ul>
         </section>
         <div id="messages" role="log" aria-label="Conversation" tabindex="-1"></div>
         <noscript><p>This page needs JavaScript to work.</p></noscript>
