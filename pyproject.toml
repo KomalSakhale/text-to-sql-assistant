@@ -34,4 +34,5 @@ select = ["E", "F", "I", "B", "UP", "S", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests use assert, and deliberately contain dangerous SQL.
-"tests/*" = ["S101", "S608"]
+# Long lines there are SQL.
+"tests/*" = ["S101", "S608", "E501"]

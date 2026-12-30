@@ -20,3 +20,5 @@ GRANT SELECT ON categories, products, customers, orders, order_items TO assistan
 -- Defaults for every session. The app also sets them for each query.
 ALTER ROLE assistant_ro SET default_transaction_read_only = on;
 ALTER ROLE assistant_ro SET statement_timeout = '5s';
+-- Limits disk use by large sorts. Only a superuser can change this one.
+ALTER ROLE assistant_ro SET temp_file_limit = '256MB';
