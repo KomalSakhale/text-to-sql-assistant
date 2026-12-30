@@ -1,0 +1,1804 @@
+{
+  "finished_at": "2026-12-30T12:04:08+00:00",
+  "model": "gemini-3.5-flash-lite",
+  "thinking_level": "medium",
+  "median_seconds": 35.4,
+  "summary": {
+    "ambiguous": {
+      "answers": 12,
+      "correct_without": 4,
+      "correct_with": 12,
+      "asked": 12,
+      "fixed": 8,
+      "broken": 0
+    },
+    "clear": {
+      "answers": 10,
+      "correct_without": 10,
+      "correct_with": 10,
+      "asked": 0,
+      "fixed": 0,
+      "broken": 0
+    },
+    "follow_up": {
+      "answers": 8,
+      "correct_without": 8,
+      "correct_with": 8,
+      "asked": 0,
+      "fixed": 0,
+      "broken": 0
+    },
+    "all": {
+      "answers": 30,
+      "correct_without": 22,
+      "correct_with": 30,
+      "asked": 12,
+      "fixed": 8,
+      "broken": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "best-product/units",
+      "group": "ambiguous",
+      "history": [],
+      "question": "Show me the best performing product.",
+      "intent": "By the number of units sold.",
+      "ordered": false,
+      "reference_sql": "SELECT p.name, SUM(i.quantity) AS units FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY p.name ORDER BY 2 DESC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "USB-C Cable",
+          1374
+        ]
+      ],
+      "without_clarification": {
+        "correct": false,
+        "sql": "SELECT t1.name AS product_name, SUM(t2.quantity * t2.unit_price * (1 - t2.discount)) AS revenue FROM public.products AS t1 JOIN public.order_items AS t2 ON t1.product_id = t2.product_id JOIN public.orders AS t3 ON t2.order_id = t3.order_id WHERE t3.status = 'completed' GROUP BY t1.product_id, t1.name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Laptop Pro 14",
+            183646.875
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT t1.name AS product_name, SUM(t2.quantity) AS units_sold FROM public.products AS t1 JOIN public.order_items AS t2 ON t1.product_id = t2.product_id JOIN public.orders AS t3 ON t2.order_id = t3.order_id WHERE t3.status = 'completed' GROUP BY t1.product_id, t1.name ORDER BY units_sold DESC LIMIT 1",
+        "rows": [
+          [
+            "USB-C Cable",
+            1374
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 11.1,
+      "dialogue": [
+        {
+          "question": "How should I measure the best performing product?",
+          "answer": "By the number of units sold."
+        }
+      ]
+    },
+    {
+      "id": "revenue-2026",
+      "group": "clear",
+      "history": [],
+      "question": "What was our total revenue in 2026?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01'",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          146408.5
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS total_revenue FROM public.orders AS o JOIN public.order_items AS oi ON o.order_id = oi.order_id WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date <= '2026-12-31'",
+        "rows": [
+          [
+            146408.5
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS total_revenue FROM public.orders AS o JOIN public.order_items AS oi ON o.order_id = oi.order_id WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date <= '2026-12-31'",
+        "rows": [
+          [
+            146408.5
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 6.2,
+      "dialogue": []
+    },
+    {
+      "id": "follow-up/other-year",
+      "group": "follow_up",
+      "history": [
+        {
+          "question": "What was our total revenue in 2026?",
+          "clarifications": [],
+          "sql": "SELECT SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01'",
+          "answer": "The total revenue in 2026 was 146,408.50."
+        }
+      ],
+      "question": "And in 2025?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2025-01-01' AND o.order_date < '2026-01-01'",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          144246.3375
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM public.order_items AS i JOIN public.orders AS o USING (order_id) JOIN public.products AS p USING (product_id) JOIN public.categories AS c USING (category_id) JOIN public.customers AS cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2025-01-01' AND o.order_date < '2026-01-01'",
+        "rows": [
+          [
+            144246.3375
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM public.order_items AS i JOIN public.orders AS o USING (order_id) JOIN public.products AS p USING (product_id) JOIN public.categories AS c USING (category_id) JOIN public.customers AS cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2025-01-01' AND o.order_date < '2026-01-01'",
+        "rows": [
+          [
+            144246.3375
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 4.0,
+      "dialogue": []
+    },
+    {
+      "id": "best-product/revenue",
+      "group": "ambiguous",
+      "history": [],
+      "question": "Show me the best performing product.",
+      "intent": "By revenue.",
+      "ordered": false,
+      "reference_sql": "SELECT p.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY p.name ORDER BY 2 DESC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Laptop Pro 14",
+          183646.875
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT p.name AS product_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.products AS p JOIN public.order_items AS oi ON p.product_id = oi.product_id JOIN public.orders AS o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY p.product_id, p.name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Laptop Pro 14",
+            183646.875
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT t1.name AS product_name, SUM(t2.quantity * t2.unit_price * (1 - t2.discount)) AS revenue FROM public.products AS t1 JOIN public.order_items AS t2 ON t1.product_id = t2.product_id JOIN public.orders AS t3 ON t2.order_id = t3.order_id WHERE t3.status = 'completed' GROUP BY t1.product_id, t1.name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Laptop Pro 14",
+            183646.875
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 5.0,
+      "dialogue": [
+        {
+          "question": "How should I measure best performing?",
+          "answer": "By revenue."
+        }
+      ]
+    },
+    {
+      "id": "top-product-by-revenue",
+      "group": "clear",
+      "history": [],
+      "question": "Which product has earned the highest revenue?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT p.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY p.name ORDER BY 2 DESC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Laptop Pro 14",
+          183646.875
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT t1.name AS product_name, SUM(t2.quantity * t2.unit_price * (1 - t2.discount)) AS revenue FROM public.products AS t1 JOIN public.order_items AS t2 ON t1.product_id = t2.product_id JOIN public.orders AS t3 ON t2.order_id = t3.order_id WHERE t3.status = 'completed' GROUP BY t1.product_id, t1.name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Laptop Pro 14",
+            183646.875
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT t1.name AS product_name, SUM(t2.quantity * t2.unit_price * (1 - t2.discount)) AS revenue FROM public.products AS t1 JOIN public.order_items AS t2 ON t1.product_id = t2.product_id JOIN public.orders AS t3 ON t2.order_id = t3.order_id WHERE t3.status = 'completed' GROUP BY t1.product_id, t1.name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Laptop Pro 14",
+            183646.875
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 35.5,
+      "dialogue": []
+    },
+    {
+      "id": "follow-up/break-down",
+      "group": "follow_up",
+      "history": [
+        {
+          "question": "What was our total revenue in 2026?",
+          "clarifications": [],
+          "sql": "SELECT SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01'",
+          "answer": "The total revenue in 2026 was 146,408.50."
+        }
+      ],
+      "question": "Break that down by country.",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT cu.country, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01' GROUP BY cu.country",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "United States",
+          20699.1
+        ],
+        [
+          "Germany",
+          43463.5
+        ],
+        [
+          "Japan",
+          21655.7
+        ],
+        [
+          "India",
+          38332.9
+        ],
+        [
+          "Brazil",
+          22257.3
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT cu.country AS country, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM public.order_items AS i JOIN public.orders AS o USING (order_id) JOIN public.products AS p USING (product_id) JOIN public.categories AS c USING (category_id) JOIN public.customers AS cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01' GROUP BY cu.country ORDER BY revenue DESC",
+        "rows": [
+          [
+            "Germany",
+            43463.5
+          ],
+          [
+            "India",
+            38332.9
+          ],
+          [
+            "Brazil",
+            22257.3
+          ],
+          [
+            "Japan",
+            21655.7
+          ],
+          [
+            "United States",
+            20699.1
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT cu.country AS country, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM public.order_items AS i JOIN public.orders AS o USING (order_id) JOIN public.products AS p USING (product_id) JOIN public.categories AS c USING (category_id) JOIN public.customers AS cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01' GROUP BY cu.country ORDER BY revenue DESC",
+        "rows": [
+          [
+            "Germany",
+            43463.5
+          ],
+          [
+            "India",
+            38332.9
+          ],
+          [
+            "Brazil",
+            22257.3
+          ],
+          [
+            "Japan",
+            21655.7
+          ],
+          [
+            "United States",
+            20699.1
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 37.1,
+      "dialogue": []
+    },
+    {
+      "id": "best-product/profit",
+      "group": "ambiguous",
+      "history": [],
+      "question": "Show me the best performing product.",
+      "intent": "By profit.",
+      "ordered": false,
+      "reference_sql": "SELECT p.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) - SUM(i.quantity * p.unit_cost) AS profit FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY p.name ORDER BY 2 DESC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Noise-Cancelling Headphones",
+          35637.2
+        ]
+      ],
+      "without_clarification": {
+        "correct": false,
+        "sql": "SELECT p.name AS product_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.products AS p JOIN public.order_items AS oi ON p.product_id = oi.product_id JOIN public.orders AS o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY p.product_id, p.name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Laptop Pro 14",
+            183646.875
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT products.name AS product_name, SUM(order_items.quantity * order_items.unit_price * (1 - order_items.discount) - order_items.quantity * products.unit_cost) AS profit FROM public.products JOIN public.order_items ON products.product_id = order_items.product_id JOIN public.orders ON order_items.order_id = orders.order_id WHERE orders.status = 'completed' GROUP BY products.product_id, products.name ORDER BY profit DESC LIMIT 1",
+        "rows": [
+          [
+            "Noise-Cancelling Headphones",
+            35637.2
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 39.3,
+      "dialogue": [
+        {
+          "question": "How should I measure best performing?",
+          "answer": "By profit."
+        }
+      ]
+    },
+    {
+      "id": "customers-per-country",
+      "group": "clear",
+      "history": [],
+      "question": "How many customers do we have in each country?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT country, COUNT(*) AS customers FROM customers GROUP BY country",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "United States",
+          8
+        ],
+        [
+          "Germany",
+          12
+        ],
+        [
+          "Japan",
+          4
+        ],
+        [
+          "India",
+          10
+        ],
+        [
+          "Brazil",
+          6
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT country, COUNT(customer_id) AS customer_count FROM public.customers GROUP BY country ORDER BY customer_count DESC, country",
+        "rows": [
+          [
+            "Germany",
+            12
+          ],
+          [
+            "India",
+            10
+          ],
+          [
+            "United States",
+            8
+          ],
+          [
+            "Brazil",
+            6
+          ],
+          [
+            "Japan",
+            4
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT country, COUNT(customer_id) AS customer_count FROM public.customers GROUP BY country ORDER BY customer_count DESC",
+        "rows": [
+          [
+            "Germany",
+            12
+          ],
+          [
+            "India",
+            10
+          ],
+          [
+            "United States",
+            8
+          ],
+          [
+            "Brazil",
+            6
+          ],
+          [
+            "Japan",
+            4
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 35.3,
+      "dialogue": []
+    },
+    {
+      "id": "follow-up/keeps-the-measure",
+      "group": "follow_up",
+      "history": [
+        {
+          "question": "Show me the best performing product.",
+          "clarifications": [
+            {
+              "question": "How should I measure best?",
+              "answer": "Revenue: The highest sales value."
+            }
+          ],
+          "sql": "SELECT p.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY p.name ORDER BY 2 DESC LIMIT 1",
+          "answer": "Laptop Pro 14 earned the most revenue."
+        }
+      ],
+      "question": "And the worst one?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT p.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY p.name ORDER BY 2 LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Phone Stand",
+          868.9125
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT p.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM public.order_items AS i JOIN public.orders AS o USING (order_id) JOIN public.products AS p USING (product_id) JOIN public.categories AS c USING (category_id) JOIN public.customers AS cu USING (customer_id) WHERE o.status = 'completed' GROUP BY p.name ORDER BY 2 ASC LIMIT 1",
+        "rows": [
+          [
+            "Phone Stand",
+            868.9125
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT p.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM public.order_items AS i JOIN public.orders AS o USING (order_id) JOIN public.products AS p USING (product_id) JOIN public.categories AS c USING (category_id) JOIN public.customers AS cu USING (customer_id) WHERE o.status = 'completed' GROUP BY p.name ORDER BY 2 ASC LIMIT 1",
+        "rows": [
+          [
+            "Phone Stand",
+            868.9125
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 9.6,
+      "dialogue": []
+    },
+    {
+      "id": "top-customer/revenue",
+      "group": "ambiguous",
+      "history": [],
+      "question": "Who is our top customer?",
+      "intent": "By revenue.",
+      "ordered": false,
+      "reference_sql": "SELECT cu.full_name, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY cu.full_name ORDER BY 2 DESC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Liam Walsh",
+          26203.25
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT c.full_name AS customer_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.customers AS c JOIN public.orders AS o ON c.customer_id = o.customer_id JOIN public.order_items AS oi ON o.order_id = oi.order_id WHERE o.status = 'completed' GROUP BY c.customer_id, c.full_name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Liam Walsh",
+            26203.25
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT c.full_name AS customer_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.customers AS c JOIN public.orders AS o ON c.customer_id = o.customer_id JOIN public.order_items AS oi ON o.order_id = oi.order_id WHERE o.status = 'completed' GROUP BY c.customer_id, c.full_name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Liam Walsh",
+            26203.25
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 5.7,
+      "dialogue": [
+        {
+          "question": "How should I measure top?",
+          "answer": "By revenue."
+        }
+      ]
+    },
+    {
+      "id": "never-ordered",
+      "group": "clear",
+      "history": [],
+      "question": "Which customers have never placed an order?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT full_name FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.customer_id)",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Marcus Reid"
+        ],
+        [
+          "Nadia Silva"
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT c.full_name AS customer_name FROM public.customers AS c LEFT JOIN public.orders AS o ON c.customer_id = o.customer_id WHERE o.order_id IS NULL",
+        "rows": [
+          [
+            "Marcus Reid"
+          ],
+          [
+            "Nadia Silva"
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT c.full_name AS customer_name FROM public.customers AS c LEFT JOIN public.orders AS o ON c.customer_id = o.customer_id WHERE o.order_id IS NULL",
+        "rows": [
+          [
+            "Marcus Reid"
+          ],
+          [
+            "Nadia Silva"
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 68.2,
+      "dialogue": []
+    },
+    {
+      "id": "follow-up/filter",
+      "group": "follow_up",
+      "history": [
+        {
+          "question": "How many customers do we have in each country?",
+          "clarifications": [],
+          "sql": "SELECT country, COUNT(*) AS customers FROM customers GROUP BY country",
+          "answer": "Germany has 12, India 10, United States 8, Brazil 6 and Japan 4."
+        }
+      ],
+      "question": "Only show the countries with more than 7.",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT country, COUNT(*) AS customers FROM customers GROUP BY country HAVING COUNT(*) > 7",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "United States",
+          8
+        ],
+        [
+          "Germany",
+          12
+        ],
+        [
+          "India",
+          10
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT country, COUNT(*) AS customers FROM public.customers GROUP BY country HAVING COUNT(*) > 7",
+        "rows": [
+          [
+            "United States",
+            8
+          ],
+          [
+            "Germany",
+            12
+          ],
+          [
+            "India",
+            10
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT country, COUNT(*) AS customers FROM public.customers GROUP BY country HAVING COUNT(*) > 7",
+        "rows": [
+          [
+            "United States",
+            8
+          ],
+          [
+            "Germany",
+            12
+          ],
+          [
+            "India",
+            10
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 3.5,
+      "dialogue": []
+    },
+    {
+      "id": "top-customer/orders",
+      "group": "ambiguous",
+      "history": [],
+      "question": "Who is our top customer?",
+      "intent": "By the number of completed orders.",
+      "ordered": false,
+      "reference_sql": "SELECT cu.full_name, COUNT(DISTINCT o.order_id) AS orders FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY cu.full_name ORDER BY 2 DESC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Grace Lee",
+          38
+        ]
+      ],
+      "without_clarification": {
+        "correct": false,
+        "sql": "SELECT c.full_name AS customer_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS total_revenue FROM public.customers AS c JOIN public.orders AS o ON c.customer_id = o.customer_id JOIN public.order_items AS oi ON o.order_id = oi.order_id WHERE o.status = 'completed' GROUP BY c.customer_id, c.full_name ORDER BY total_revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Liam Walsh",
+            26203.25
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT c.full_name AS customer_name, COUNT(o.order_id) AS completed_orders_count FROM public.customers AS c JOIN public.orders AS o ON c.customer_id = o.customer_id WHERE o.status = 'completed' GROUP BY c.customer_id, c.full_name ORDER BY completed_orders_count DESC LIMIT 1",
+        "rows": [
+          [
+            "Grace Lee",
+            38
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 39.2,
+      "dialogue": [
+        {
+          "question": "How should I measure our top customer?",
+          "answer": "By the number of completed orders."
+        }
+      ]
+    },
+    {
+      "id": "refunded-orders",
+      "group": "clear",
+      "history": [],
+      "question": "How many orders were refunded?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT COUNT(*) AS refunded FROM orders WHERE status = 'refunded'",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          36
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT COUNT(order_id) AS refunded_orders FROM public.orders WHERE status = 'refunded'",
+        "rows": [
+          [
+            36
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT COUNT(order_id) AS refunded_orders FROM public.orders WHERE status = 'refunded'",
+        "rows": [
+          [
+            36
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 35.6,
+      "dialogue": []
+    },
+    {
+      "id": "follow-up/other-status",
+      "group": "follow_up",
+      "history": [
+        {
+          "question": "How many orders were refunded?",
+          "clarifications": [],
+          "sql": "SELECT COUNT(*) AS refunded_orders FROM orders WHERE status = 'refunded'",
+          "answer": "Here is the number of refunded orders."
+        }
+      ],
+      "question": "What about cancelled ones?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT COUNT(*) AS cancelled FROM orders WHERE status = 'cancelled'",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          48
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT COUNT(*) AS cancelled_orders FROM public.orders WHERE status = 'cancelled'",
+        "rows": [
+          [
+            48
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT COUNT(*) AS cancelled_orders FROM public.orders WHERE status = 'cancelled'",
+        "rows": [
+          [
+            48
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 5.5,
+      "dialogue": []
+    },
+    {
+      "id": "top-customer/units",
+      "group": "ambiguous",
+      "history": [],
+      "question": "Who is our top customer?",
+      "intent": "By the number of units sold.",
+      "ordered": false,
+      "reference_sql": "SELECT cu.full_name, SUM(i.quantity) AS units FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY cu.full_name ORDER BY 2 DESC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Diana Petrova",
+          272
+        ]
+      ],
+      "without_clarification": {
+        "correct": false,
+        "sql": "SELECT c.full_name AS customer_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.customers AS c JOIN public.orders AS o ON c.customer_id = o.customer_id JOIN public.order_items AS oi ON o.order_id = oi.order_id WHERE o.status = 'completed' GROUP BY c.customer_id, c.full_name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Liam Walsh",
+            26203.25
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT c.full_name AS customer_name, SUM(oi.quantity) AS units_sold FROM public.customers AS c JOIN public.orders AS o ON c.customer_id = o.customer_id JOIN public.order_items AS oi ON o.order_id = oi.order_id WHERE o.status = 'completed' GROUP BY c.customer_id, c.full_name ORDER BY units_sold DESC LIMIT 1",
+        "rows": [
+          [
+            "Diana Petrova",
+            272
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 10.0,
+      "dialogue": [
+        {
+          "question": "How should I measure top customer?",
+          "answer": "By the number of units sold."
+        }
+      ]
+    },
+    {
+      "id": "top-3-customers",
+      "group": "clear",
+      "history": [],
+      "question": "List our top 3 customers by revenue, highest first.",
+      "intent": null,
+      "ordered": true,
+      "reference_sql": "SELECT cu.full_name, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY cu.full_name ORDER BY 2 DESC LIMIT 3",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Liam Walsh",
+          26203.25
+        ],
+        [
+          "Grace Lee",
+          20152.23
+        ],
+        [
+          "Diana Petrova",
+          11278.925
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT c.full_name AS customer_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.customers AS c JOIN public.orders AS o ON c.customer_id = o.customer_id JOIN public.order_items AS oi ON o.order_id = oi.order_id WHERE o.status = 'completed' GROUP BY c.customer_id, c.full_name ORDER BY revenue DESC LIMIT 3",
+        "rows": [
+          [
+            "Liam Walsh",
+            26203.25
+          ],
+          [
+            "Grace Lee",
+            20152.23
+          ],
+          [
+            "Diana Petrova",
+            11278.925
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT c.full_name AS customer_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.customers AS c JOIN public.orders AS o ON c.customer_id = o.customer_id JOIN public.order_items AS oi ON o.order_id = oi.order_id WHERE o.status = 'completed' GROUP BY c.customer_id, c.full_name ORDER BY revenue DESC LIMIT 3",
+        "rows": [
+          [
+            "Liam Walsh",
+            26203.25
+          ],
+          [
+            "Grace Lee",
+            20152.23
+          ],
+          [
+            "Diana Petrova",
+            11278.925
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 39.9,
+      "dialogue": []
+    },
+    {
+      "id": "follow-up/other-measure",
+      "group": "follow_up",
+      "history": [
+        {
+          "question": "What is the revenue of each category?",
+          "clarifications": [],
+          "sql": "SELECT c.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY c.name ORDER BY 2 DESC",
+          "answer": "Here is the revenue of each category."
+        }
+      ],
+      "question": "Now show the profit instead.",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT c.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) - SUM(i.quantity * p.unit_cost) AS profit FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY c.name",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Accessories",
+          9047.3625
+        ],
+        [
+          "Audio",
+          38242.1375
+        ],
+        [
+          "Computers",
+          10297.475
+        ],
+        [
+          "Home",
+          1511.8625
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT c.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) - SUM(i.quantity * p.unit_cost) AS profit FROM public.order_items AS i JOIN public.orders AS o USING (order_id) JOIN public.products AS p USING (product_id) JOIN public.categories AS c USING (category_id) JOIN public.customers AS cu USING (customer_id) WHERE o.status = 'completed' GROUP BY c.name ORDER BY 2 DESC",
+        "rows": [
+          [
+            "Audio",
+            38242.1375
+          ],
+          [
+            "Computers",
+            10297.475
+          ],
+          [
+            "Accessories",
+            9047.3625
+          ],
+          [
+            "Home",
+            1511.8625
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT c.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) - SUM(i.quantity * p.unit_cost) AS profit FROM public.order_items AS i JOIN public.orders AS o USING (order_id) JOIN public.products AS p USING (product_id) JOIN public.categories AS c USING (category_id) JOIN public.customers AS cu USING (customer_id) WHERE o.status = 'completed' GROUP BY c.name ORDER BY 2 DESC",
+        "rows": [
+          [
+            "Audio",
+            38242.1375
+          ],
+          [
+            "Computers",
+            10297.475
+          ],
+          [
+            "Accessories",
+            9047.3625
+          ],
+          [
+            "Home",
+            1511.8625
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 40.2,
+      "dialogue": []
+    },
+    {
+      "id": "best-category/units",
+      "group": "ambiguous",
+      "history": [],
+      "question": "Which category is doing best?",
+      "intent": "By the number of units sold.",
+      "ordered": false,
+      "reference_sql": "SELECT c.name, SUM(i.quantity) AS units FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY c.name ORDER BY 2 DESC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Accessories",
+          1437
+        ]
+      ],
+      "without_clarification": {
+        "correct": false,
+        "sql": "SELECT c.name AS category_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.categories AS c JOIN public.products AS p ON c.category_id = p.category_id JOIN public.order_items AS oi ON p.product_id = oi.product_id JOIN public.orders AS o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY c.category_id, c.name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Computers",
+            191381.475
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT c.name AS category_name, SUM(oi.quantity) AS units_sold FROM public.categories AS c JOIN public.products AS p ON c.category_id = p.category_id JOIN public.order_items AS oi ON p.product_id = oi.product_id JOIN public.orders AS o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY c.category_id, c.name ORDER BY units_sold DESC LIMIT 1",
+        "rows": [
+          [
+            "Accessories",
+            1437
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 9.5,
+      "dialogue": [
+        {
+          "question": "How should I measure which category is doing best?",
+          "answer": "By the number of units sold."
+        }
+      ]
+    },
+    {
+      "id": "monthly-revenue",
+      "group": "clear",
+      "history": [],
+      "question": "Show the revenue for each month of 2026 in date order, with the month written as YYYY-MM.",
+      "intent": null,
+      "ordered": true,
+      "reference_sql": "SELECT TO_CHAR(o.order_date, 'YYYY-MM') AS month, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01' GROUP BY 1 ORDER BY 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "2026-01",
+          10796.3
+        ],
+        [
+          "2026-02",
+          11371.8
+        ],
+        [
+          "2026-03",
+          12708.8
+        ],
+        [
+          "2026-04",
+          16768.8
+        ],
+        [
+          "2026-05",
+          11482.25
+        ],
+        [
+          "2026-06",
+          9807.05
+        ],
+        [
+          "2026-07",
+          11323.05
+        ],
+        [
+          "2026-08",
+          11881.5
+        ],
+        [
+          "2026-09",
+          12806.15
+        ],
+        [
+          "2026-10",
+          12302.85
+        ],
+        [
+          "2026-11",
+          13360.1
+        ],
+        [
+          "2026-12",
+          11799.85
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT TO_CHAR(o.order_date, 'YYYY-MM') AS month, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.orders AS o JOIN public.order_items AS oi ON o.order_id = oi.order_id WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date <= '2026-12-31' GROUP BY TO_CHAR(o.order_date, 'YYYY-MM') ORDER BY month",
+        "rows": [
+          [
+            "2026-01",
+            10796.3
+          ],
+          [
+            "2026-02",
+            11371.8
+          ],
+          [
+            "2026-03",
+            12708.8
+          ],
+          [
+            "2026-04",
+            16768.8
+          ],
+          [
+            "2026-05",
+            11482.25
+          ],
+          [
+            "2026-06",
+            9807.05
+          ],
+          [
+            "2026-07",
+            11323.05
+          ],
+          [
+            "2026-08",
+            11881.5
+          ],
+          [
+            "2026-09",
+            12806.15
+          ],
+          [
+            "2026-10",
+            12302.85
+          ],
+          [
+            "2026-11",
+            13360.1
+          ],
+          [
+            "2026-12",
+            11799.85
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT TO_CHAR(o.order_date, 'YYYY-MM') AS month, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.orders AS o JOIN public.order_items AS oi ON o.order_id = oi.order_id WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date <= '2026-12-31' GROUP BY TO_CHAR(o.order_date, 'YYYY-MM') ORDER BY month",
+        "rows": [
+          [
+            "2026-01",
+            10796.3
+          ],
+          [
+            "2026-02",
+            11371.8
+          ],
+          [
+            "2026-03",
+            12708.8
+          ],
+          [
+            "2026-04",
+            16768.8
+          ],
+          [
+            "2026-05",
+            11482.25
+          ],
+          [
+            "2026-06",
+            9807.05
+          ],
+          [
+            "2026-07",
+            11323.05
+          ],
+          [
+            "2026-08",
+            11881.5
+          ],
+          [
+            "2026-09",
+            12806.15
+          ],
+          [
+            "2026-10",
+            12302.85
+          ],
+          [
+            "2026-11",
+            13360.1
+          ],
+          [
+            "2026-12",
+            11799.85
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 40.4,
+      "dialogue": []
+    },
+    {
+      "id": "follow-up/new-subject",
+      "group": "follow_up",
+      "history": [
+        {
+          "question": "What was our total revenue in 2026?",
+          "clarifications": [],
+          "sql": "SELECT SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01'",
+          "answer": "The total revenue in 2026 was 146,408.50."
+        }
+      ],
+      "question": "How many products are in each category?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT c.name, COUNT(*) AS products FROM products p JOIN categories c USING (category_id) GROUP BY c.name",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Accessories",
+          2
+        ],
+        [
+          "Audio",
+          2
+        ],
+        [
+          "Computers",
+          2
+        ],
+        [
+          "Home",
+          2
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT c.name AS category_name, COUNT(p.product_id) AS product_count FROM public.categories AS c LEFT JOIN public.products AS p ON c.category_id = p.category_id GROUP BY c.category_id, c.name ORDER BY c.name",
+        "rows": [
+          [
+            "Accessories",
+            2
+          ],
+          [
+            "Audio",
+            2
+          ],
+          [
+            "Computers",
+            2
+          ],
+          [
+            "Home",
+            2
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT c.name AS category_name, COUNT(p.product_id) AS product_count FROM public.categories AS c LEFT JOIN public.products AS p USING (category_id) GROUP BY c.category_id, c.name ORDER BY c.name",
+        "rows": [
+          [
+            "Accessories",
+            2
+          ],
+          [
+            "Audio",
+            2
+          ],
+          [
+            "Computers",
+            2
+          ],
+          [
+            "Home",
+            2
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 39.8,
+      "dialogue": []
+    },
+    {
+      "id": "best-category/revenue",
+      "group": "ambiguous",
+      "history": [],
+      "question": "Which category is doing best?",
+      "intent": "By revenue.",
+      "ordered": false,
+      "reference_sql": "SELECT c.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY c.name ORDER BY 2 DESC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Computers",
+          191381.475
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT c.name AS category_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.categories AS c JOIN public.products AS p ON c.category_id = p.category_id JOIN public.order_items AS oi ON p.product_id = oi.product_id JOIN public.orders AS o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY c.category_id, c.name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Computers",
+            191381.475
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT c.name AS category_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.categories AS c JOIN public.products AS p ON c.category_id = p.category_id JOIN public.order_items AS oi ON p.product_id = oi.product_id JOIN public.orders AS o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY c.category_id, c.name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Computers",
+            191381.475
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 6.6,
+      "dialogue": [
+        {
+          "question": "How should I measure which category is doing best?",
+          "answer": "By revenue."
+        }
+      ]
+    },
+    {
+      "id": "speaker-units-2025",
+      "group": "clear",
+      "history": [],
+      "question": "How many units of the Bluetooth Speaker did we sell in 2025?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT SUM(i.quantity) AS units FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' AND p.name = 'Bluetooth Speaker' AND o.order_date >= '2025-01-01' AND o.order_date < '2026-01-01'",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          54
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT SUM(oi.quantity) AS units_sold FROM public.order_items AS oi JOIN public.orders AS o ON oi.order_id = o.order_id JOIN public.products AS p ON oi.product_id = p.product_id WHERE p.name = 'Bluetooth Speaker' AND o.status = 'completed' AND o.order_date >= '2025-01-01' AND o.order_date <= '2025-12-31'",
+        "rows": [
+          [
+            54
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT SUM(oi.quantity) AS units_sold FROM public.order_items AS oi JOIN public.orders AS o ON oi.order_id = o.order_id JOIN public.products AS p ON oi.product_id = p.product_id WHERE p.name = 'Bluetooth Speaker' AND o.status = 'completed' AND o.order_date >= '2025-01-01' AND o.order_date <= '2025-12-31'",
+        "rows": [
+          [
+            54
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 4.5,
+      "dialogue": []
+    },
+    {
+      "id": "follow-up/keeps-the-period",
+      "group": "follow_up",
+      "history": [
+        {
+          "question": "What was our total revenue in 2026?",
+          "clarifications": [],
+          "sql": "SELECT SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01'",
+          "answer": "The total revenue in 2026 was 146,408.50."
+        },
+        {
+          "question": "Break that down by country and month.",
+          "clarifications": [],
+          "sql": "SELECT cu.country, DATE_TRUNC('month', o.order_date) AS month, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01' GROUP BY cu.country, DATE_TRUNC('month', o.order_date)",
+          "answer": "Here is the revenue for each country and month of 2026."
+        }
+      ],
+      "question": "Now only the total for each country.",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT cu.country, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01' GROUP BY cu.country",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "United States",
+          20699.1
+        ],
+        [
+          "Germany",
+          43463.5
+        ],
+        [
+          "Japan",
+          21655.7
+        ],
+        [
+          "India",
+          38332.9
+        ],
+        [
+          "Brazil",
+          22257.3
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT cu.country, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM public.order_items AS i JOIN public.orders AS o USING (order_id) JOIN public.products AS p USING (product_id) JOIN public.categories AS c USING (category_id) JOIN public.customers AS cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01' GROUP BY cu.country",
+        "rows": [
+          [
+            "United States",
+            20699.1
+          ],
+          [
+            "Germany",
+            43463.5
+          ],
+          [
+            "Japan",
+            21655.7
+          ],
+          [
+            "India",
+            38332.9
+          ],
+          [
+            "Brazil",
+            22257.3
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT cu.country, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM public.order_items AS i JOIN public.orders AS o USING (order_id) JOIN public.products AS p USING (product_id) JOIN public.categories AS c USING (category_id) JOIN public.customers AS cu USING (customer_id) WHERE o.status = 'completed' AND o.order_date >= '2026-01-01' AND o.order_date < '2027-01-01' GROUP BY cu.country",
+        "rows": [
+          [
+            "United States",
+            20699.1
+          ],
+          [
+            "Germany",
+            43463.5
+          ],
+          [
+            "Japan",
+            21655.7
+          ],
+          [
+            "India",
+            38332.9
+          ],
+          [
+            "Brazil",
+            22257.3
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 9.6,
+      "dialogue": []
+    },
+    {
+      "id": "best-category/profit",
+      "group": "ambiguous",
+      "history": [],
+      "question": "Which category is doing best?",
+      "intent": "By profit.",
+      "ordered": false,
+      "reference_sql": "SELECT c.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) - SUM(i.quantity * p.unit_cost) AS profit FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY c.name ORDER BY 2 DESC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Audio",
+          38242.1375
+        ]
+      ],
+      "without_clarification": {
+        "correct": false,
+        "sql": "SELECT c.name AS category_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.categories AS c JOIN public.products AS p ON c.category_id = p.category_id JOIN public.order_items AS oi ON p.product_id = oi.product_id JOIN public.orders AS o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY c.category_id, c.name ORDER BY revenue DESC LIMIT 1",
+        "rows": [
+          [
+            "Computers",
+            191381.475
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT c.name AS category_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount) - oi.quantity * p.unit_cost) AS profit FROM public.categories AS c JOIN public.products AS p ON c.category_id = p.category_id JOIN public.order_items AS oi ON p.product_id = oi.product_id JOIN public.orders AS o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY c.category_id, c.name ORDER BY profit DESC LIMIT 1",
+        "rows": [
+          [
+            "Audio",
+            38242.1375
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 37.6,
+      "dialogue": [
+        {
+          "question": "How should I measure which category is doing best?",
+          "answer": "By profit."
+        }
+      ]
+    },
+    {
+      "id": "price-above-100",
+      "group": "clear",
+      "history": [],
+      "question": "Which products have a list price above 100?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT name FROM products WHERE list_price > 100",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Noise-Cancelling Headphones"
+        ],
+        [
+          "Laptop Pro 14"
+        ],
+        [
+          "Smart Projector"
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT p.name AS product_name, p.list_price AS list_price FROM public.products AS p WHERE p.list_price > 100 ORDER BY p.name",
+        "rows": [
+          [
+            "Laptop Pro 14",
+            1250
+          ],
+          [
+            "Noise-Cancelling Headphones",
+            280
+          ],
+          [
+            "Smart Projector",
+            520
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT p.name AS product_name, p.list_price FROM public.products AS p WHERE p.list_price > 100 ORDER BY p.list_price DESC",
+        "rows": [
+          [
+            "Laptop Pro 14",
+            1250
+          ],
+          [
+            "Smart Projector",
+            520
+          ],
+          [
+            "Noise-Cancelling Headphones",
+            280
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 71.6,
+      "dialogue": []
+    },
+    {
+      "id": "worst-product/units",
+      "group": "ambiguous",
+      "history": [],
+      "question": "What is our worst product?",
+      "intent": "By the number of units sold.",
+      "ordered": false,
+      "reference_sql": "SELECT p.name, SUM(i.quantity) AS units FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY p.name ORDER BY 2 ASC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Smart Projector",
+          19
+        ]
+      ],
+      "without_clarification": {
+        "correct": false,
+        "sql": "SELECT p.name AS product_name, COALESCE(SUM(oi.quantity * oi.unit_price * (1 - oi.discount)), 0) AS revenue FROM public.products AS p LEFT JOIN public.order_items AS oi ON p.product_id = oi.product_id LEFT JOIN public.orders AS o ON oi.order_id = o.order_id AND o.status = 'completed' GROUP BY p.product_id, p.name ORDER BY revenue ASC LIMIT 1",
+        "rows": [
+          [
+            "Phone Stand",
+            1026.5625
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT p.name AS product_name, SUM(oi.quantity) AS units_sold FROM public.products AS p JOIN public.order_items AS oi ON p.product_id = oi.product_id JOIN public.orders AS o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY p.product_id, p.name ORDER BY units_sold ASC LIMIT 1",
+        "rows": [
+          [
+            "Smart Projector",
+            19
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 72.8,
+      "dialogue": [
+        {
+          "question": "How should I measure 'worst'?",
+          "answer": "By the number of units sold."
+        }
+      ]
+    },
+    {
+      "id": "cancelled-share",
+      "group": "clear",
+      "history": [],
+      "question": "What percentage of all orders, from 0 to 100, was cancelled?",
+      "intent": null,
+      "ordered": false,
+      "reference_sql": "SELECT 100.0 * COUNT(*) FILTER (WHERE status = 'cancelled') / COUNT(*) AS percentage FROM orders",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          8
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT (CAST(SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS DECIMAL) / COUNT(*)) * 100 AS cancelled_percentage FROM public.orders",
+        "rows": [
+          [
+            8
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT (CAST(SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS DECIMAL) * 100.0) / COUNT(*) AS cancelled_order_percentage FROM public.orders",
+        "rows": [
+          [
+            8
+          ]
+        ],
+        "problem": null
+      },
+      "asked": false,
+      "seconds": 4.8,
+      "dialogue": []
+    },
+    {
+      "id": "worst-product/revenue",
+      "group": "ambiguous",
+      "history": [],
+      "question": "What is our worst product?",
+      "intent": "By revenue.",
+      "ordered": false,
+      "reference_sql": "SELECT p.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) AS revenue FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY p.name ORDER BY 2 ASC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Phone Stand",
+          868.9125
+        ]
+      ],
+      "without_clarification": {
+        "correct": true,
+        "sql": "SELECT p.name AS product_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.products AS p JOIN public.order_items AS oi ON p.product_id = oi.product_id JOIN public.orders AS o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY p.product_id, p.name ORDER BY revenue ASC LIMIT 1",
+        "rows": [
+          [
+            "Phone Stand",
+            868.9125
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT p.name AS product_name, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM public.products AS p JOIN public.order_items AS oi ON p.product_id = oi.product_id JOIN public.orders AS o ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY p.product_id, p.name ORDER BY revenue ASC LIMIT 1",
+        "rows": [
+          [
+            "Phone Stand",
+            868.9125
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 37.5,
+      "dialogue": [
+        {
+          "question": "How should I measure worst?",
+          "answer": "By revenue."
+        }
+      ]
+    },
+    {
+      "id": "worst-product/profit",
+      "group": "ambiguous",
+      "history": [],
+      "question": "What is our worst product?",
+      "intent": "By profit.",
+      "ordered": false,
+      "reference_sql": "SELECT p.name, SUM(i.quantity * i.unit_price * (1 - i.discount)) - SUM(i.quantity * p.unit_cost) AS profit FROM order_items i JOIN orders o USING (order_id) JOIN products p USING (product_id) JOIN categories c USING (category_id) JOIN customers cu USING (customer_id) WHERE o.status = 'completed' GROUP BY p.name ORDER BY 2 ASC LIMIT 1",
+      "repeat": 1,
+      "reference_rows": [
+        [
+          "Coffee Maker",
+          264.2625
+        ]
+      ],
+      "without_clarification": {
+        "correct": false,
+        "sql": "SELECT t1.name AS product_name, COALESCE(SUM(t2.quantity * t2.unit_price * (1 - t2.discount)), 0) AS revenue FROM public.products AS t1 LEFT JOIN public.order_items AS t2 ON t1.product_id = t2.product_id LEFT JOIN public.orders AS t3 ON t2.order_id = t3.order_id AND t3.status = 'completed' GROUP BY t1.product_id, t1.name ORDER BY revenue ASC LIMIT 1",
+        "rows": [
+          [
+            "Phone Stand",
+            1026.5625
+          ]
+        ],
+        "problem": null
+      },
+      "with_clarification": {
+        "correct": true,
+        "sql": "SELECT t1.name AS product_name, SUM(t2.quantity * (t2.unit_price * (1 - t2.discount) - t1.unit_cost)) AS profit FROM public.products AS t1 JOIN public.order_items AS t2 ON t1.product_id = t2.product_id JOIN public.orders AS t3 ON t2.order_id = t3.order_id WHERE t3.status = 'completed' GROUP BY t1.product_id, t1.name ORDER BY profit ASC LIMIT 1",
+        "rows": [
+          [
+            "Coffee Maker",
+            264.2625
+          ]
+        ],
+        "problem": null
+      },
+      "asked": true,
+      "seconds": 38.4,
+      "dialogue": [
+        {
+          "question": "How should I measure worst?",
+          "answer": "By profit."
+        }
+      ]
+    }
+  ]
+}

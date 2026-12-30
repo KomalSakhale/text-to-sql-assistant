@@ -235,7 +235,7 @@ uv run python -m evals.run_eval --repeats 3   # LLM output varies, so repeat for
 
 It makes real Gemini calls. A full run of all 30 cases makes about 100 or more. The summary
 appears on screen, and a JSON file with both SQL queries for each case goes to
-`evals/results/`. The last published run is [evals/report.json](../evals/report.json). The backup
+`evals/results/`. The published runs are in [evals/reports/](../evals/reports/). The backup
 model is not used, so a score belongs to one model. If Gemini still fails after the retries, or
 the database does, the run stops and nothing is scored.
 
@@ -272,7 +272,8 @@ that, you would need to select the relevant tables first.
 ## Settings
 
 Every setting is in `.env.example`. The model is `gemini-3.1-flash-lite`, because it answered
-quickly and reliably when the evaluation was run in December 2026. Change `GEMINI_MODEL` to use
+in about 4 seconds when the evaluation was run in December 2026. `gemini-3.5-flash-lite` was more
+accurate but overloaded, and took about 35. Change `GEMINI_MODEL` to use
 another one, and run the evaluation again when you do. `GEMINI_BACKUP_MODEL` answers when the
 first one fails.
 

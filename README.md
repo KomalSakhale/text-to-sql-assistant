@@ -18,18 +18,23 @@ ask questions.**
 | Follow-ups, such as "And in 2025?" | 8 of 8 | **8 of 8** | 0 of 8 |
 | **All** | 22 of 30 (73%) | **28 of 30 (93%)** | 12 of 30 |
 
-Asking fixed 6 answers and broke none. Working out the SQL took 4.4 seconds in the middle (median)
-case, including the check for unclear questions.
+Asking fixed 6 answers and broke none. The table is for the default model. The backup model was
+more accurate, but Google's service for it was overloaded on the day of the test:
+
+| Model | Without asking | With asking | Median time to a checked SQL query |
+|---|---|---|---|
+| `gemini-3.1-flash-lite` (default) | 22 of 30 | 28 of 30 (93%) | 4.4 s |
+| `gemini-3.5-flash-lite` (backup) | 22 of 30 | 30 of 30 (100%) | 35.4 s, including retries |
 
 - **How it is scored:** the returned rows are compared with those of a hand-written reference query.
   An almost right number counts as wrong.
-- **The two misses** are the same mistake. For "What is our worst product?" the SQL found the right
+- **The two misses** of the default model are the same mistake. For "What is our worst product?" the SQL found the right
   product, but a `LEFT JOIN` let cancelled and refunded orders into the total.
-- **What to keep in mind:** this is one run of 30 questions on the demo data with
-  `gemini-3.1-flash-lite`. When it asks, it is told what the user meant, so it should win on unclear
+- **What to keep in mind:** this is one run of 30 questions for each model, on the demo data, so a
+  difference of two questions is small. When it asks, it is told what the user meant, so it should win on unclear
   questions. The useful part is by how much, and that it never asked without need.
 
-Every question, query and result is in [evals/report.json](evals/report.json), and the
+Every question, query and result is in [evals/reports/](evals/reports/), and the
 [guide](docs/guide.md#evaluation) explains how to repeat it.
 
 ## What it does
