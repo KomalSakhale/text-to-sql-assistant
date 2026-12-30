@@ -98,7 +98,7 @@ FUNCTIONS_THAT_LOOK_LIKE_COLUMNS = {"user", "current_role", "current_schema", "s
 SYSTEM_COLUMNS = {"ctid", "xmin", "xmax", "cmin", "cmax", "tableoid"}
 
 
-def validate(sql: str, allowed_tables: Collection[str]) -> str:
+def validate(sql: str, allowed_tables: Collection[str], schema: str = "public") -> str:
     """Return SQL rebuilt from the checked tree, or raise SQLRejected."""
     if len(sql) > MAX_SQL_LENGTH:
         raise SQLRejected("The query is too long.")
@@ -111,7 +111,7 @@ def validate(sql: str, allowed_tables: Collection[str]) -> str:
             raise SQLRejected("Only SELECT queries are allowed.")
         for node in tree.walk():
             _check_node(node)
-        _check_tables(tree, frozenset(), frozenset(allowed_tables))
+        _check_tables(tree, frozenset(), frozenset(allowed_tables), schema)
         # RAISE: refuse to run SQL that cannot be written back faithfully.
         return tree.sql(dialect="postgres", comments=False, unsupported_level=ErrorLevel.RAISE)
     except (SqlglotError, RecursionError) as error:
@@ -145,7 +145,9 @@ def _folded(identifier: exp.Expression) -> str:
     return identifier.name if quoted else identifier.name.lower()
 
 
-def _check_tables(node: exp.Expression, ctes: frozenset[str], allowed: frozenset[str]) -> None:
+def _check_tables(
+    node: exp.Expression, ctes: frozenset[str], allowed: frozenset[str], schema: str
+) -> None:
     """Walk down the tree, tracking which CTE names are visible at each point.
 
     A CTE is not visible inside its own definition unless the WITH is recursive. So in
@@ -157,23 +159,25 @@ def _check_tables(node: exp.Expression, ctes: frozenset[str], allowed: frozenset
         if with_.recursive:
             ctes = ctes | set(names)
         for name, cte in zip(names, with_.expressions, strict=True):
-            _check_tables(cte.this, ctes, allowed)
+            _check_tables(cte.this, ctes, allowed, schema)
             ctes = ctes | {name}
 
     if isinstance(node, exp.Table) and isinstance(node.this, exp.Identifier):
-        _check_table(node, ctes, allowed)
+        _check_table(node, ctes, allowed, schema)
 
     for child in node.iter_expressions():
         if child is not with_:
-            _check_tables(child, ctes, allowed)
+            _check_tables(child, ctes, allowed, schema)
 
 
-def _check_table(table: exp.Table, ctes: frozenset[str], allowed: frozenset[str]) -> None:
+def _check_table(
+    table: exp.Table, ctes: frozenset[str], allowed: frozenset[str], schema: str
+) -> None:
     name = _folded(table.this)
     if not table.args.get("db") and name in ctes:
         return
-    schema = _folded(table.args["db"]) if table.args.get("db") else "public"
-    if table.args.get("catalog") or schema != "public" or name not in allowed:
+    written = _folded(table.args["db"]) if table.args.get("db") else schema
+    if table.args.get("catalog") or written != schema or name not in allowed:
         raise SQLRejected(f"The table {table.name} is not available.")
     # Pin the schema, so that the table that was checked is the table that is read.
-    table.set("db", exp.to_identifier("public"))
+    table.set("db", exp.to_identifier(schema))

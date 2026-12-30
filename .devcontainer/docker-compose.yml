@@ -8,6 +8,7 @@ services:
       - .:/workspace
     environment:
       DATABASE_URL: postgresql://assistant_ro:${APP_DB_PASSWORD:-assistant_ro_dev}@db:5432/shop
+      IMPORT_DATABASE_URL: postgresql://assistant_import:${IMPORT_DB_PASSWORD:-assistant_import_dev}@db:5432/shop
       # Outside the workspace, so it never collides with a Windows or macOS .venv.
       UV_PROJECT_ENVIRONMENT: /home/vscode/.venv
       UV_LINK_MODE: copy

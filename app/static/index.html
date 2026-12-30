@@ -3,50 +3,134 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Ask your shop data</title>
+    <title>Ask your data</title>
     <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/static/style.css">
-    <script src="/static/app.js" defer></script>
+    <script src="/static/theme.js"></script>
+    <script type="module" src="/static/app.js"></script>
   </head>
   <body>
-    <header>
-      <h1>Ask your shop data</h1>
-      <button type="button" id="new-chat" class="quiet">New chat</button>
-    </header>
-
-    <main>
-      <section id="welcome">
-        <h2>What would you like to know?</h2>
-        <p>
-          Ask about products, customers, orders and sales in plain English. If your question
-          could mean more than one thing, I will check with you first.
-        </p>
-        <ul id="examples" aria-label="Example questions">
-          <li><button type="button">Show me the best performing product</button></li>
-          <li><button type="button">What was the total revenue for each month of 2026?</button></li>
-          <li><button type="button">Which customers have never placed an order?</button></li>
-          <li><button type="button">How many orders were refunded in each country?</button></li>
-        </ul>
-      </section>
-      <div id="messages" role="log" aria-label="Conversation" tabindex="-1"></div>
-      <noscript><p>This page needs JavaScript to work.</p></noscript>
-    </main>
-
-    <footer>
-      <div id="replying" hidden>
-        <span>You are answering the question above.</span>
-        <button type="button" id="ask-something-else" class="quiet">Ask something else</button>
+    <aside id="sidebar" aria-label="Your data">
+      <div class="brand">
+        <img src="/static/icon.svg" alt="" width="34" height="34">
+        <h1>Ask your data</h1>
+        <button type="button" id="close-sidebar" class="icon-button phone-only" aria-label="Close menu">✕</button>
       </div>
-      <form id="form">
-        <label for="input" class="visually-hidden" id="input-label">Your question</label>
-        <textarea id="input" rows="1" maxlength="1000" autocomplete="off" autofocus
-          placeholder="Ask a question" aria-describedby="hint"></textarea>
-        <button type="submit" id="send">Send</button>
+      <button type="button" id="add-data" class="primary">+ Add data</button>
+      <h2 id="datasets-title">Your data</h2>
+      <ul id="datasets" aria-labelledby="datasets-title"></ul>
+      <button type="button" id="theme" class="side-button">Dark theme</button>
+    </aside>
+    <div id="backdrop" hidden></div>
+
+    <div id="page">
+      <header>
+        <button type="button" id="open-sidebar" class="icon-button phone-only" aria-label="Choose data" aria-expanded="false" aria-controls="sidebar">☰</button>
+        <div class="current">
+          <strong id="current-name">Loading…</strong>
+          <span id="current-info"></span>
+        </div>
+        <button type="button" id="view-data">View data</button>
+        <button type="button" id="new-chat">New chat</button>
+      </header>
+
+      <main>
+        <section id="welcome">
+          <h2>What would you like to know?</h2>
+          <p>
+            Ask in plain English. If your question could mean more than one thing, I will check
+            with you first.
+          </p>
+          <ul id="examples" aria-label="Example questions"></ul>
+        </section>
+        <div id="messages" role="log" aria-label="Conversation" tabindex="-1"></div>
+        <noscript><p>This page needs JavaScript to work.</p></noscript>
+      </main>
+
+      <footer>
+        <div id="replying" hidden>
+          <span>You are answering the question above.</span>
+          <button type="button" id="ask-something-else" class="link">Ask something else</button>
+        </div>
+        <form id="form">
+          <label for="input" class="visually-hidden" id="input-label">Your question</label>
+          <textarea id="input" rows="1" maxlength="1000" autocomplete="off"
+            placeholder="Ask a question" aria-describedby="hint"></textarea>
+          <button type="submit" id="send" class="primary">Send</button>
+        </form>
+        <p id="hint">
+          Each new question is separate. I do not remember earlier questions, and chats are not
+          saved. AI can make mistakes, so check important figures.
+        </p>
+      </footer>
+    </div>
+
+    <dialog id="add-dialog" aria-labelledby="add-title">
+      <div class="dialog-head">
+        <h2 id="add-title">Add data</h2>
+        <button type="button" class="icon-button" data-close aria-label="Close">✕</button>
+      </div>
+      <div class="choice" role="group" aria-label="Where is your data?">
+        <button type="button" id="choose-files" aria-pressed="true">Files</button>
+        <button type="button" id="choose-database" aria-pressed="false">Database</button>
+      </div>
+
+      <form id="files-form">
+        <label id="drop" for="files">
+          <strong>Drop files here, or click to choose</strong>
+          <span>CSV, TSV, Excel, JSON or SQLite. Choose several to use them together.</span>
+          <input type="file" id="files" multiple
+            accept=".csv,.tsv,.tab,.txt,.xlsx,.xlsm,.xls,.xlsb,.ods,.json,.jsonl,.ndjson,.db,.sqlite,.sqlite3">
+        </label>
+        <ul id="chosen" aria-label="Chosen files"></ul>
+        <label class="field">Name <span class="optional">(optional)</span>
+          <input type="text" id="files-name" maxlength="80" autocomplete="off">
+        </label>
+        <p class="error" role="alert" hidden></p>
+        <button type="submit" class="primary wide">Import</button>
       </form>
-      <p id="hint">
-        Each new question is separate. I do not remember earlier questions, and chats are not
-        saved. AI can make mistakes, so check important figures.
+
+      <form id="database-form" hidden>
+        <p class="note">
+          This copies the tables from a PostgreSQL database. Your database is only read, and the
+          password is not saved. For other databases, export the tables as CSV files.
+        </p>
+        <div class="fields">
+          <label class="field">Address <input type="text" name="host" required maxlength="200" placeholder="db.example.com" autocomplete="off"></label>
+          <label class="field">Port <input type="number" name="port" required min="1" max="65535" value="5432"></label>
+          <label class="field">Database name <input type="text" name="database" required maxlength="200" autocomplete="off"></label>
+          <label class="field">Schema <input type="text" name="db_schema" required maxlength="200" value="public" autocomplete="off"></label>
+          <label class="field">User name <input type="text" name="user" required maxlength="200" autocomplete="off"></label>
+          <label class="field">Password <input type="password" name="password" autocomplete="off"></label>
+        </div>
+        <p class="error" role="alert" hidden></p>
+        <button type="submit" class="primary wide">Copy tables</button>
+      </form>
+      <p class="note">
+        When you ask a question, the column names, some example values and the rows that answer
+        it are sent to Google Gemini. Do not add private data unless you may share it.
       </p>
-    </footer>
+    </dialog>
+
+    <dialog id="view-dialog" aria-labelledby="view-title">
+      <div class="dialog-head">
+        <h2 id="view-title"></h2>
+        <button type="button" class="icon-button" data-close aria-label="Close">✕</button>
+      </div>
+      <div id="view-notes"></div>
+      <label class="field">Table <select id="view-table"></select></label>
+      <p id="view-info" class="note"></p>
+      <div id="view-rows"></div>
+      <form id="rules-form">
+        <label class="field" for="rules">Tell the assistant about this data <span class="optional">(optional)</span></label>
+        <textarea id="rules" rows="3" maxlength="3000"
+          placeholder="For example: amount is in rupees. Ignore rows where status is test."></textarea>
+        <div class="row">
+          <button type="submit">Save</button>
+          <span id="rules-status" class="note" role="status"></span>
+        </div>
+      </form>
+      <button type="button" id="delete-data" class="danger">Delete this data</button>
+    </dialog>
   </body>
 </html>

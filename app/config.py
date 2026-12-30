@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     database_url: SecretStr = SecretStr(
         "postgresql://assistant_ro:assistant_ro_dev@127.0.0.1:5433/shop"
     )
+    import_database_url: SecretStr = SecretStr(
+        "postgresql://assistant_import:assistant_import_dev@127.0.0.1:5433/shop"
+    )
+    import_max_mb: int = Field(default=50, ge=1)
+    import_max_rows: int = Field(default=200_000, ge=1)
     allowed_tables: Annotated[tuple[str, ...], NoDecode] = (
         "categories",
         "products",

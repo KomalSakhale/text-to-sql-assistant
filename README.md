@@ -1,11 +1,12 @@
 # Text to SQL AI Assistant
 
-Ask a PostgreSQL database a question in plain English. The assistant works out what you
+Add your own data, then ask questions about it in plain English. It takes CSV, TSV, Excel,
+JSON and SQLite files, and tables from a PostgreSQL database. The assistant works out what you
 mean, asks if it is not sure, writes the SQL, checks it, runs it read-only, and answers in
 plain English.
 
-> **Before you use it with real data:** the database schema, your questions and the result
-> rows are sent to Google Gemini. The API has no login, so do not expose it to a network as
+> **Before you use it with real data:** the column names, some example values, your questions
+> and the result rows are sent to Google Gemini. The API has no login, so do not expose it to a network as
 > it is. See [Security and privacy](#security-and-privacy).
 
 ## Set up
@@ -45,6 +46,39 @@ Developers can try the API at <http://localhost:8000/docs>.
 | "The AI service is not available" | Check `GEMINI_API_KEY` in `.env`, then restart the app. The server log has the details. |
 | "I cannot reach the database" | Run `docker compose up -d --wait`. |
 | A change in `db/init/` has no effect | Those files run only once. `docker compose down -v` deletes the demo database, and the next start recreates it. |
+
+## Use your own data
+
+Choose **Add data** and drop in one or more files. Files added together form one dataset, so a
+question can combine them. Then check the preview, and ask.
+
+| Kind | What happens |
+|---|---|
+| CSV, TSV, TXT | The separator, the text encoding and title lines above the header are detected. |
+| Excel (.xlsx, .xls, .xlsb, .ods) | Each sheet becomes a table. |
+| JSON, JSON Lines | A list of records becomes a table. Nested values become columns. |
+| SQLite (.db, .sqlite) | Each table is copied, with its links to other tables. |
+| PostgreSQL | The tables of one schema are copied once. The password is not saved. |
+
+For MySQL, SQL Server, Google Sheets and others, export the tables as CSV first.
+
+- **Types are worked out from every value.** A column that does not fit completely stays text,
+  so nothing is lost. Codes such as 007 stay text.
+- **Unclear choices are shown under "Please check".** For example, 01/02/2026 is read as day
+  first unless another date in the column rules that out.
+- **It is a copy.** If your file changes, import it again.
+- **"Tell the assistant about this data"** in View data is the best way to get better answers.
+  Say what a column means, its unit, or how you calculate a figure.
+- The limits are 50 MB per import and 200,000 rows per table. Change them in `.env`.
+
+### Upgrading a database from before imports existed
+
+The scripts in `db/init/` run only when the database is first created. Add the import role to
+an existing one with:
+
+```
+docker compose exec db psql -U postgres -d shop -f /docker-entrypoint-initdb.d/04_import_role.sql
+```
 
 ## How it works
 
@@ -100,6 +134,8 @@ The exact wording and column names vary, because an LLM writes them.
 | `app/pipeline.py` | The flow above |
 | `app/prompts.py` | All LLM instructions and the business rules |
 | `app/validator.py` | Which SQL is allowed |
+| `app/importers.py` | Reads files and works out column types |
+| `app/datasets.py` | Saves imported data |
 | `app/database.py` | Connections, schema description, running queries |
 | `app/llm.py` | The Gemini client |
 | `app/static/` | The chat screen, with no build step |
@@ -115,19 +151,23 @@ All SQL from the LLM is treated as untrusted. These layers are independent:
 2. **Database role.** The app connects as `assistant_ro`, which can `SELECT` from the
    permitted tables and nothing else. This is the real boundary. The tests prove that it holds
    with the validator switched off.
-3. **Each query** runs in a read-only transaction with a 5 second limit, and returns at most
+3. **Separate datasets.** Each one lives in its own PostgreSQL schema, and a question can only
+   reach the one you chose. A second role, `assistant_import`, saves the data. It cannot see the
+   demo tables, and never runs SQL written by the LLM.
+4. **Each query** runs in a read-only transaction with a 5 second limit, and returns at most
    200 rows.
-4. **The page** inserts everything as text and loads nothing from other sites. The key stays
+5. **The page** inserts everything as text and loads nothing from other sites. The key stays
    on the server.
 
 What you should know:
 
-- **Data goes to Google.** Each question sends the schema, the question and up to 200 result
-  rows. The app asks Google not to store the requests (`store=False`). Google's pricing page
+- **Data goes to Google.** Each question sends the schema, the values of columns that hold only
+  a few different ones, the question and up to 200 result rows. The app asks Google not to store the requests (`store=False`). Google's pricing page
   says that on the free tier, content is used to improve its products, so use the paid tier
   for anything private.
-- **There is no login and no rate limit.** Anyone who can reach the port can query the
-  permitted tables and spend your Gemini quota. The app listens on this computer only. Add
+- **Imported data stays in your PostgreSQL** until you delete it in View data.
+- **There is no login and no rate limit.** Anyone who can reach the port can read
+  and delete imported data, and spend your Gemini quota. The app listens on this computer only. Add
   authentication and HTTPS before you change that.
 - **A permitted table is fully readable.** To hide a column, grant access to a view that
   leaves it out, and list the view in place of the table.
@@ -170,7 +210,10 @@ clarification should win there. The useful findings are:
 The dataset is small and matches the demo database, so the numbers do not predict accuracy
 on your data. Write cases for your own database in `evals/dataset.json`.
 
-## Connect a different database
+## Replace the demo with a live database
+
+To copy tables, use **Add data**. Follow these steps to query a PostgreSQL database directly, so
+that answers always use its current data.
 
 1. **Create a read-only role**, following `db/init/03_read_only_role.sql`. Never connect as an
    owner or superuser.

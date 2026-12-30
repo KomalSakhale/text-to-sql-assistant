@@ -10,12 +10,19 @@ dependencies = [
     "psycopg[binary,pool]",
     "pydantic",
     "pydantic-settings",
+    "python-calamine>=0.12.0",
+    "python-multipart>=0.0.37",
     "sqlglot",
     "uvicorn",
 ]
 
 [dependency-groups]
-dev = ["httpx", "pytest", "ruff"]
+dev = [
+    "httpx",
+    "openpyxl>=3.1.5",
+    "pytest",
+    "ruff",
+]
 
 [tool.uv]
 package = false

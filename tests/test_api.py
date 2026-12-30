@@ -229,6 +229,6 @@ def test_health_docs_and_chat_screen(api):
     assert page.status_code == 200
     assert "text/html" in page.headers["content-type"]
     assert "script-src 'self'" in page.headers["content-security-policy"]
-    assert '<script src="/static/app.js"' in page.text
-    for asset in ("/static/app.js", "/static/style.css"):
-        assert client.get(asset).status_code == 200
+    assert '<script type="module" src="/static/app.js"' in page.text
+    for asset in ("app.js", "data.js", "dom.js", "theme.js", "style.css", "icon.svg"):
+        assert client.get(f"/static/{asset}").status_code == 200

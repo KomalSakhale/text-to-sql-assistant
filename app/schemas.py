@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, Field, SecretStr, StringConstraints, model_validator
 
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 UserText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
@@ -60,7 +60,11 @@ class Clarification(BaseModel):
     answer: UserText
 
 
+DEMO_ID = "demo"
+
+
 class AskRequest(BaseModel):
+    dataset: str = Field(default=DEMO_ID, max_length=40, description="An id from GET /datasets.")
     question: UserText
     clarifications: list[Clarification] = Field(default=[], max_length=10)
 
@@ -100,6 +104,57 @@ AskResponse = Annotated[
     Answered | NeedsClarification | Unanswerable | Blocked | Failed,
     Field(discriminator="status"),
 ]
+
+
+class DatasetColumn(BaseModel):
+    name: str
+    type: str
+
+
+class DatasetTable(BaseModel):
+    name: str
+    rows: int
+    columns: list[DatasetColumn]
+
+
+class Dataset(BaseModel):
+    id: str
+    name: str
+    source: str = Field(description="Where the data came from, such as a file name.")
+    built_in: bool = False
+    tables: list[DatasetTable]
+    examples: list[str] = Field(description="Questions to try.")
+    notes: list[str] = Field(default=[], description="How unclear values were read.")
+    rules: str = Field(default="", description="What the user told the assistant about the data.")
+
+
+class DatasetList(BaseModel):
+    datasets: list[Dataset]
+    can_import: bool
+
+
+class DatasetRules(BaseModel):
+    rules: Annotated[str, StringConstraints(strip_whitespace=True, max_length=3000)]
+
+
+class Preview(BaseModel):
+    columns: list[str]
+    rows: list[list[Any]]
+
+
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class PostgresImport(BaseModel):
+    """Connection details, used once to copy the tables and never saved."""
+
+    name: str = Field(default="", max_length=80)
+    host: ShortText
+    port: int = Field(default=5432, ge=1, le=65535)
+    database: ShortText
+    user: ShortText
+    password: SecretStr = SecretStr("")
+    db_schema: ShortText = "public"
 
 
 class ErrorResponse(BaseModel):

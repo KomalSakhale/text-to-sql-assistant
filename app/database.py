@@ -10,7 +10,7 @@ from decimal import Decimal
 from typing import Any
 
 import psycopg
-from psycopg import errors
+from psycopg import errors, sql
 from psycopg_pool import ConnectionPool, PoolClosed, PoolTimeout
 
 logger = logging.getLogger(__name__)
@@ -42,9 +42,9 @@ SCHEMA_QUERY = """
             FROM pg_constraint AS k
             WHERE k.conrelid = c.oid AND k.contype IN ('p', 'f'))
     FROM pg_class AS c
+    JOIN pg_namespace AS n ON n.oid = c.relnamespace AND n.nspname = %s
     JOIN pg_attribute AS a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-    WHERE c.relnamespace = 'public'::regnamespace
-      AND c.relkind IN ('r', 'p', 'v', 'm')
+    WHERE c.relkind IN ('r', 'p', 'v', 'm')
       AND c.relname = ANY(%s)
       AND has_table_privilege(c.oid, 'SELECT')
     ORDER BY array_position(%s, c.relname::text), a.attnum
@@ -119,11 +119,11 @@ class Database:
         with self._read_only() as connection:
             connection.execute("SELECT 1")
 
-    def describe_schema(self, tables: Collection[str]) -> str:
+    def describe_schema(self, tables: Collection[str], schema: str = "public") -> str:
         """Describe the permitted tables, with comments and keys, as text for the LLM."""
         names = list(tables)
         with self._read_only() as connection:
-            rows = connection.execute(SCHEMA_QUERY, [names, names]).fetchall()
+            rows = connection.execute(SCHEMA_QUERY, [schema, names, names]).fetchall()
 
         lines: list[str] = []
         found: list[str] = []
@@ -140,14 +140,35 @@ class Database:
             logger.warning("Tables missing or not readable by the app role: %s", sorted(missing))
         return "\n".join(lines).strip()
 
-    def run_query(self, sql: str) -> QueryResult:
+    def list_tables(
+        self, tables: Collection[str], schema: str = "public"
+    ) -> list[tuple[str, int, list[tuple[str, str]]]]:
+        """Each table's name, number of rows, and columns with their types."""
+        names = list(tables)
+        columns: dict[str, list[tuple[str, str]]] = {}
+        with self._read_only() as connection:
+            for row in connection.execute(SCHEMA_QUERY, [schema, names, names]):
+                columns.setdefault(row[0], []).append((row[2], row[3]))
+            counts = {
+                name: connection.execute(
+                    sql.SQL("SELECT COUNT(*) FROM {}").format(sql.Identifier(schema, name))
+                ).fetchone()
+                for name in columns
+            }
+        return [(name, (counts[name] or (0,))[0], found) for name, found in columns.items()]
+
+    def first_rows(self, schema: str, table: str, count: int) -> QueryResult:
+        query = sql.SQL("SELECT * FROM {} LIMIT {}").format(sql.Identifier(schema, table), count)
+        return self.run_query(query.as_string())
+
+    def run_query(self, query: str) -> QueryResult:
         """Run one query and return at most max_rows rows.
 
         A server-side cursor stops reading at the limit without changing the SQL. It also
         makes PostgreSQL refuse anything that is not a plain query.
         """
         with self._read_only() as connection, connection.cursor(name="assistant") as cursor:
-            cursor.execute(sql)
+            cursor.execute(query)
             rows = cursor.fetchmany(self._max_rows + 1)
             columns = [column.name for column in cursor.description or []]
         return QueryResult(

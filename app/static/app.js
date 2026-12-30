@@ -1,13 +1,14 @@
-"use strict";
+// The chat: sending questions, answering clarifications and showing replies.
 
-// Answers, options, SQL and table values come from an LLM and a database, so they are
-// untrusted. They are only ever inserted as text, through element() below.
+import { currentDataset, refresh, startData } from "/static/data.js";
+import { element, resultTable } from "/static/dom.js";
 
 const REQUEST_TIMEOUT_MS = 180_000;
 const SLOW_AFTER_MS = 12_000;
 const MAX_TEXT = 1000; // the API's limit for each piece of text
 
 const PROBLEMS = {
+  404: "That data no longer exists. Choose other data on the left.",
   422: "I could not read that message. Please shorten or reword it and try again.",
   502: "The AI service is not available right now. Please try again in a moment.",
   503: "I cannot reach the database right now. Please try again in a moment.",
@@ -32,14 +33,6 @@ const page = {
 let pending = null;
 // The request being waited for: an AbortController, or null.
 let running = null;
-
-function element(tag, { text, ...properties } = {}, ...children) {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  Object.assign(node, properties);
-  node.append(...children);
-  return node;
-}
 
 function addMessage(kind, ...children) {
   const message = element("div", { className: `message ${kind}` }, ...children);
@@ -79,17 +72,23 @@ function setRunning(controller) {
 function submit(text) {
   text = text.trim();
   if (!text || running) return false;
+  if (!currentDataset()) {
+    // Still loading, or the list could not be loaded. The text stays in the box.
+    refresh();
+    return false;
+  }
   addUserMessage(text);
   if (pending) answerClarification(text);
-  else ask({ question: text, clarifications: [] });
+  else ask({ dataset: currentDataset().id, question: text, clarifications: [] });
   return true;
 }
 
 function answerClarification(answer) {
-  const { question, clarifications, asked } = pending;
+  const { dataset, question, clarifications, asked } = pending;
   setPending(null);
   // The server keeps nothing, so the original question goes back with every answer so far.
   ask({
+    dataset,
     question,
     clarifications: [
       ...clarifications,
@@ -249,58 +248,6 @@ function explanation({ assumptions, sql }) {
   return details;
 }
 
-function resultTable({ columns, rows }) {
-  const numeric = columns.map((_, i) => rows.some((row) => typeof row[i] === "number"));
-  const className = (i) => (numeric[i] ? "number" : "");
-
-  const head = columns.map((name, i) =>
-    element("th", { scope: "col", className: className(i), text: readableName(name) }),
-  );
-  const body = rows.map((row) =>
-    element(
-      "tr",
-      {},
-      ...row.map((value, i) =>
-        element("td", { className: className(i), text: readableValue(value, columns[i]) }),
-      ),
-    ),
-  );
-  const table = element(
-    "table",
-    {},
-    element("caption", { className: "visually-hidden", text: "Result" }),
-    element("thead", {}, element("tr", {}, ...head)),
-    element("tbody", {}, ...body),
-  );
-  // Focusable, so that a wide or long table can be scrolled with the keyboard.
-  const box = element("div", { className: "table-box", tabIndex: 0 }, table);
-  box.setAttribute("role", "region");
-  box.setAttribute("aria-label", "Result table");
-  return box;
-}
-
-function readableName(name) {
-  const words = name.replaceAll("_", " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-function readableValue(value, column) {
-  if (value === null) return "–";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "number") {
-    // No thousands separator in years and ids: 2026, not 2,026.
-    const useGrouping = !/(^|[_ ])(id|year|month|quarter|week|day)$/i.test(column);
-    return value.toLocaleString("en", {
-      minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
-      maximumFractionDigits: 2,
-      useGrouping,
-    });
-  }
-  if (Array.isArray(value)) return value.map((item) => readableValue(item, column)).join(", ");
-  // A date that arrived as a timestamp at midnight.
-  return String(value).replace(/^(\d{4}-\d{2}-\d{2})T00:00:00(\+00:00|Z)?$/, "$1");
-}
-
 // --- Page controls ---
 
 // The clicked button is about to be disabled or removed, so the focus needs a new place.
@@ -333,12 +280,26 @@ document.getElementById("ask-something-else").addEventListener("click", () => {
   page.input.focus();
 });
 
-document.getElementById("new-chat").addEventListener("click", () => {
+function clearChat() {
   running?.abort("new chat");
   setRunning(null);
   setPending(null);
   page.messages.replaceChildren();
   page.welcome.hidden = false;
   page.input.value = "";
+}
+
+document.getElementById("new-chat").addEventListener("click", () => {
+  clearChat();
   page.input.focus();
+});
+
+// Runs at the start and whenever other data is chosen. Old answers would be misleading then.
+startData((dataset) => {
+  clearChat();
+  page.examples.replaceChildren(
+    ...dataset.examples.map((text) =>
+      element("li", {}, element("button", { type: "button", text })),
+    ),
+  );
 });

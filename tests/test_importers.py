@@ -1,0 +1,199 @@
+"""Reading files and working out column types. No database needed."""
+
+import io
+import json
+import sqlite3
+from datetime import date, datetime
+from decimal import Decimal
+
+import openpyxl
+import pytest
+
+from app.importers import ImportProblem, _infer, prepare, read_file
+
+RESERVED = {"order", "user", "select"}
+
+
+def load(filename: str, content: str | bytes, max_rows: int = 1000):
+    data = content.encode() if isinstance(content, str) else content
+    return prepare(read_file(filename, data, max_rows), RESERVED, max_rows)
+
+
+def columns(table) -> dict[str, tuple[str, list]]:
+    return {column.name: (column.type, column.values) for column in table.columns}
+
+
+@pytest.mark.parametrize(
+    ("values", "type_", "converted"),
+    [
+        (["1", "2", ""], "bigint", [1, 2, None]),
+        (["1.50", "-2"], "numeric", [Decimal("1.50"), Decimal(-2)]),
+        (["1,234,567.89", "₹12,34,567"], "numeric", [Decimal("1234567.89"), Decimal(1234567)]),
+        (["$5", "-$1.25"], "numeric", [Decimal(5), Decimal("-1.25")]),
+        (["N/A", "3", "null"], "bigint", [None, 3, None]),
+        (["yes", "No"], "boolean", [True, False]),
+        ([1.0, 2.0, None], "bigint", [1, 2, None]),
+        ([0.1, 2], "numeric", [Decimal("0.1"), Decimal(2)]),
+        (["99999999999999999999"], "numeric", [Decimal("99999999999999999999")]),
+        (["2026-01-31", "2026-02-01"], "date", [date(2026, 1, 31), date(2026, 2, 1)]),
+        (["31/01/2026"], "date", [date(2026, 1, 31)]),
+        (["01/31/2026", "02/01/2026"], "date", [date(2026, 1, 31), date(2026, 2, 1)]),
+        (["5 Jan 2026"], "date", [date(2026, 1, 5)]),
+        (["01/31/2026 3:30 PM"], "timestamp", [datetime(2026, 1, 31, 15, 30)]),
+        ([datetime(2026, 1, 1)], "date", [date(2026, 1, 1)]),
+        # These must stay text, because converting them would lose or invent something.
+        (["007", "12"], "text", ["007", "12"]),
+        (["+919876543210"], "text", ["+919876543210"]),
+        (["$5", "€3"], "text", ["$5", "€3"]),
+        (["5%", "3"], "text", ["5%", "3"]),
+        (["1", "two"], "text", ["1", "two"]),
+        (["2026-13-45"], "text", ["2026-13-45"]),
+        (["31/01/2026", "01/31/2026"], "text", ["31/01/2026", "01/31/2026"]),
+        (["", None], "text", [None, None]),
+    ],
+)
+def test_types_are_worked_out_from_every_value(values, type_, converted):
+    assert _infer(values)[:2] == (type_, converted)
+
+
+def test_unclear_values_are_explained():
+    assert _infer(["01/02/2026"])[2] == "Dates were read as day/month/year."
+    assert _infer(["31/01/2026"])[2] == ""
+    assert "₹" in _infer(["₹5"])[2]
+    assert "percent" in _infer(["5%"])[2]
+
+
+@pytest.mark.parametrize("delimiter", [",", ";", "\t", "|"])
+def test_csv_with_any_common_separator(delimiter):
+    lines = [["City", "Sales Total"], ["Pune", "10"], ["Köln", "20"], ["Lima", "30"]]
+    [table] = load("My Report.csv", "\n".join(delimiter.join(line) for line in lines))
+    assert table.name == "my_report"
+    assert columns(table) == {
+        "city": ("text", ["Pune", "Köln", "Lima"]),
+        "sales_total": ("bigint", [10, 20, 30]),
+    }
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])
+def test_text_encodings(encoding):
+    [table] = load("a.csv", "name,n\nJosé,1\nZoë,2\n".encode(encoding))
+    assert columns(table)["name"] == ("text", ["José", "Zoë"])
+
+
+def test_messy_csv():
+    text = 'Sales report 2026,,\n\nItem,Price,Item\n"Cable, long",5,x\n\nLamp,7\nTotal,12,,extra\n'
+    [table] = load("messy.csv", text)
+    assert columns(table) == {
+        "item": ("text", ["Cable, long", "Lamp", "Total"]),
+        "price": ("bigint", [5, 7, 12]),
+        "item_2": ("text", ["x", None, None]),
+        "column_4": ("text", [None, None, "extra"]),
+    }
+    assert any("total" in note for note in table.notes)
+
+
+def test_csv_without_a_header():
+    [table] = load("numbers.csv", "1,2\n3,4\n")
+    assert columns(table) == {"column_1": ("bigint", [1, 3]), "column_2": ("bigint", [2, 4])}
+
+
+def test_names_are_always_safe_in_sql():
+    header = 'Order,User,"x""; DROP TABLE orders; --",नाम,2026,ctid'
+    [table] = load("select.csv", f"{header}\na,b,c,d,1,f\n")
+    assert table.name == "select_value"
+    names = [column.name for column in table.columns]
+    assert names == [
+        "order_value",
+        "user_value",
+        "x_drop_table_orders",
+        "column_4",
+        "n_2026",
+        "ctid",
+    ]
+    assert 'Original name: "नाम"' in table.columns[3].comment
+
+
+def test_few_different_values_are_listed_for_the_llm():
+    [table] = load("a.csv", "status,ref\nopen,a1\nclosed,a2\nopen,a3\n")
+    status, ref = table.columns
+    assert status.comment == "Values: closed, open."
+    assert ref.comment == ""
+
+
+def excel(**sheets) -> bytes:
+    book = openpyxl.Workbook()
+    book.remove(book.active)
+    for name, rows in sheets.items():
+        sheet = book.create_sheet(name)
+        for row in rows:
+            sheet.append(row)
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def test_excel_with_several_sheets():
+    content = excel(
+        People=[["Name", "Joined"], ["Asha", datetime(2026, 1, 5)]],
+        Sales=[["Title"], [], ["Name", "Amount"], ["Asha", 10.5], ["Ben", 3]],
+        Empty=[],
+    )
+    people, sales = load("book.xlsx", content)
+    assert (people.name, sales.name) == ("people", "sales")
+    assert columns(people)["joined"] == ("date", [date(2026, 1, 5)])
+    assert columns(sales)["amount"] == ("numeric", [Decimal("10.5"), Decimal(3)])
+
+
+def test_excel_with_one_sheet_is_named_after_the_file():
+    [table] = load("Stock 2026.xlsx", excel(Sheet1=[["Item", "Left"], ["Pen", 4]]))
+    assert table.name == "stock_2026"
+
+
+def test_json_records_nested_values_and_lines():
+    records = [{"id": 1, "place": {"city": "Pune"}, "tags": ["a", "b"]}, {"id": 2, "extra": True}]
+    expected = {
+        "id": ("bigint", [1, 2]),
+        "place_city": ("text", ["Pune", None]),
+        "tags": ("text", ['["a", "b"]', None]),
+        "extra": ("boolean", [None, True]),
+    }
+    lines = "\n".join(json.dumps(record) for record in records)
+    for name, content in (("a.json", json.dumps(records)), ("a.jsonl", lines)):
+        [table] = load(name, content)
+        assert columns(table) == expected
+    both = load("shop.json", json.dumps({"users": records, "items": [{"n": 1}], "version": 3}))
+    assert [table.name for table in both] == ["users", "items"]
+
+
+def test_sqlite_with_links(tmp_path):
+    path = tmp_path / "shop.db"
+    with sqlite3.connect(path) as connection:
+        connection.executescript("""
+            CREATE TABLE "Team Members" (id INTEGER PRIMARY KEY, name TEXT, photo BLOB);
+            CREATE TABLE tasks (title TEXT, owner INTEGER REFERENCES "Team Members"(id));
+            INSERT INTO "Team Members" VALUES (1, 'Asha', x'00ff');
+            INSERT INTO tasks VALUES ('Plan', 1);""")
+    connection.close()
+    team, tasks = load("shop.db", path.read_bytes())
+    assert columns(team)["photo"] == ("text", [None])
+    assert "Links to team_members.id." in tasks.columns[1].comment
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "message"),
+    [
+        ("a.csv", b"", "empty"),
+        ("a.csv", b"\n\n", "no rows"),
+        ("only-header.csv", b"a,b\n", "no rows"),
+        ("a.pdf", b"%PDF", "cannot read"),
+        ("a.xlsx", b"not excel", "could not open"),
+        ("a.json", b"{broken", "not valid JSON"),
+        ("a.json", b"[1, 2]", "list of records"),
+        ("a.db", b"not a database, just some text " * 40, "SQLite"),
+        ("long.csv", b"a,b\n" + b"1,2\n" * 1001, "more than 1,000 rows"),
+        ("wide.csv", (",".join(f"c{i}" for i in range(200)) + "\n" + ",".join(["x"] * 200)).encode(), "150 columns"),
+    ],
+)  # fmt: skip
+def test_files_that_cannot_be_used_get_a_clear_message(filename, content, message):
+    with pytest.raises(ImportProblem, match=message):
+        load(filename, content)

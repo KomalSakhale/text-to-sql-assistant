@@ -8,6 +8,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-assistant_ro_dev}
+      IMPORT_DB_PASSWORD: ${IMPORT_DB_PASSWORD:-assistant_import_dev}
     ports:
       # Local machine only, and not 5432, so it cannot clash with your own PostgreSQL.
       - "127.0.0.1:5433:5432"

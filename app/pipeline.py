@@ -42,6 +42,15 @@ class QueryRun:
     problem: Blocked | Failed | None = None
 
 
+@dataclass(frozen=True)
+class Source:
+    """The data a question is about: a PostgreSQL schema, its tables and its rules."""
+
+    schema: str
+    tables: Collection[str]
+    rules: str
+
+
 class Pipeline:
     def __init__(
         self,
@@ -52,11 +61,16 @@ class Pipeline:
     ) -> None:
         self._llm = llm
         self._database = database
-        self._allowed_tables = allowed_tables
+        self._demo = Source("public", allowed_tables, prompts.BUSINESS_RULES)
         self._today = today
 
-    def ask(self, question: str, clarifications: Sequence[Clarification]) -> AskResponse:
-        analysis = self.analyse(question, clarifications)
+    def ask(
+        self,
+        question: str,
+        clarifications: Sequence[Clarification],
+        source: Source | None = None,
+    ) -> AskResponse:
+        analysis = self.analyse(question, clarifications, source)
         if analysis.status == "unanswerable":
             return Unanswerable(message=analysis.reasoning)
 
@@ -66,7 +80,7 @@ class Pipeline:
                 question=analysis.clarifying_question or "", options=analysis.options
             )
 
-        run = self.run(question, clarifications, must_assume=must_assume)
+        run = self.run(question, clarifications, source, must_assume=must_assume)
         if run.problem or run.result is None:
             return run.problem or Failed(message="No working query could be built.")
 
@@ -81,18 +95,37 @@ class Pipeline:
             truncated=run.result.truncated,
         )
 
-    def analyse(self, question: str, clarifications: Sequence[Clarification]) -> Analysis:
-        schema = self._database.describe_schema(self._allowed_tables)
-        system, prompt = prompts.analysis_prompt(schema, question, clarifications, self._today())
+    def analyse(
+        self,
+        question: str,
+        clarifications: Sequence[Clarification],
+        source: Source | None = None,
+    ) -> Analysis:
+        source = source or self._demo
+        schema = self._database.describe_schema(source.tables, source.schema)
+        system, prompt = prompts.analysis_prompt(
+            schema, question, clarifications, self._today(), rules=source.rules
+        )
         return self._llm.generate(system, prompt, Analysis)
 
     def run(
-        self, question: str, clarifications: Sequence[Clarification], *, must_assume: bool = False
+        self,
+        question: str,
+        clarifications: Sequence[Clarification],
+        source: Source | None = None,
+        *,
+        must_assume: bool = False,
     ) -> QueryRun:
         """Write the SQL, validate it and run it, with one repair attempt."""
-        schema = self._database.describe_schema(self._allowed_tables)
+        source = source or self._demo
+        schema = self._database.describe_schema(source.tables, source.schema)
         system, first_prompt = prompts.sql_prompt(
-            schema, question, clarifications, self._today(), must_assume=must_assume
+            schema,
+            question,
+            clarifications,
+            self._today(),
+            must_assume=must_assume,
+            rules=source.rules,
         )
         prompt = first_prompt
         problem: Blocked | Failed | None = None
@@ -105,7 +138,7 @@ class Pipeline:
             if must_assume and not assumptions:
                 assumptions = [UNSTATED_ASSUMPTION]
             try:
-                sql = validate(draft.sql, self._allowed_tables)
+                sql = validate(draft.sql, source.tables, source.schema)
                 result = self._database.run_query(sql)
                 return QueryRun(sql=sql, assumptions=assumptions, result=result)
             except SQLRejected as error:
