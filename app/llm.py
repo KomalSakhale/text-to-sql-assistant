@@ -1,7 +1,7 @@
 """Gemini client behind a small interface that tests can fake."""
 
 import logging
-from typing import Protocol, TypeVar
+from typing import Any, Protocol, TypeVar
 
 import httpx
 from google import genai
@@ -33,12 +33,13 @@ class GeminiLLM:
         model: str,
         *,
         thinking_level: str = "medium",
-        timeout_seconds: float = 45,
+        timeout_seconds: float = 15,
         max_attempts: int = 3,
         base_url: str | None = None,
     ) -> None:
         self._model = model
         self._thinking_level = thinking_level
+        self._max_attempts = max_attempts
         self._client: genai.Client | None = None
         key = api_key.get_secret_value().strip()
         if key:
@@ -60,8 +61,28 @@ class GeminiLLM:
             raise LLMError("GEMINI_API_KEY is not set")
 
         for _ in range(MAX_OUTPUT_ATTEMPTS):
+            interaction = self._request(self._client, system, prompt, output)
             try:
-                interaction = self._client.interactions.create(
+                return output.model_validate_json(interaction.output_text or "")
+            except ValidationError as error:
+                logger.warning(
+                    "Gemini returned an invalid %s (status %s): %s",
+                    output.__name__,
+                    interaction.status,
+                    error.errors(include_input=False, include_url=False),
+                )
+        raise LLMError(f"Gemini did not return a valid {output.__name__}")
+
+    def _request(
+        self, client: genai.Client, system: str, prompt: str, output: type[BaseModel]
+    ) -> Any:
+        """Send one request. The SDK retries busy errors, but not timeouts, so we do.
+
+        Most calls take a few seconds and a few get stuck, so a new try beats a long wait.
+        """
+        for attempt in range(1, self._max_attempts + 1):
+            try:
+                return client.interactions.create(
                     model=self._model,
                     system_instruction=system,
                     input=prompt,
@@ -74,25 +95,21 @@ class GeminiLLM:
                     # By default Google keeps every request for later turns. We need none.
                     store=False,
                 )
-            except (errors.APIError, httpx.HTTPError) as error:
-                raise self._failure(error) from error
             except Exception as error:
                 # The Interactions API raises its own error classes, which the SDK does not
-                # export publicly, so they are recognised by where they come from.
-                if type(error).__module__.startswith("google.genai."):
+                # export publicly, so they are recognised by name and by where they come from.
+                timed_out = (
+                    isinstance(error, httpx.TimeoutException)
+                    or type(error).__name__ == "APITimeoutError"
+                )
+                if timed_out and attempt < self._max_attempts:
+                    logger.warning("Gemini timed out on try %s. Trying again.", attempt)
+                    continue
+                from_sdk = type(error).__module__.startswith("google.genai.")
+                if from_sdk or isinstance(error, (errors.APIError, httpx.HTTPError)):
                     raise self._failure(error) from error
                 raise
-
-            try:
-                return output.model_validate_json(interaction.output_text or "")
-            except ValidationError as error:
-                logger.warning(
-                    "Gemini returned an invalid %s (status %s): %s",
-                    output.__name__,
-                    interaction.status,
-                    error.errors(include_input=False, include_url=False),
-                )
-        raise LLMError(f"Gemini did not return a valid {output.__name__}")
+        raise AssertionError("unreachable: every try returns or raises")
 
     @staticmethod
     def _failure(error: Exception) -> LLMError:

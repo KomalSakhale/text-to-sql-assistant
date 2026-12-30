@@ -20,6 +20,7 @@ class FakeGemini:
     def __init__(self):
         self.replies: list[tuple[int, str]] = [(200, '{"answer": "Hello"}')]
         self.delay = 0.0
+        self.slow_requests = 99  # how many of the first requests are delayed
         self.requests: list[dict] = []
         outer = self
 
@@ -29,7 +30,8 @@ class FakeGemini:
                 outer.requests.append(body)
                 index = min(len(outer.requests), len(outer.replies)) - 1
                 code, text = outer.replies[index]
-                time.sleep(outer.delay)
+                if len(outer.requests) <= outer.slow_requests:
+                    time.sleep(outer.delay)
                 step = {"type": "model_output", "content": [{"type": "text", "text": text}]}
                 reply = {"id": "1", "model": "m", "status": "completed", "steps": [step]}
                 if code != 200:
@@ -103,6 +105,22 @@ def test_timeout(gemini):
     gemini.delay = 1.5
     with pytest.raises(LLMError):
         client(gemini, timeout_seconds=0.3, max_attempts=1).generate("s", "p", AnswerText)
+
+    assert len(gemini.requests) == 1
+
+
+def test_a_stuck_request_is_tried_again(gemini):
+    gemini.delay, gemini.slow_requests = 1.5, 1
+    reply = client(gemini, timeout_seconds=0.5).generate("s", "p", AnswerText)
+    assert reply.answer == "Hello"
+    assert len(gemini.requests) == 2
+
+
+def test_timeout_retries_are_limited(gemini):
+    gemini.delay = 1
+    with pytest.raises(LLMError):
+        client(gemini, timeout_seconds=0.3, max_attempts=2).generate("s", "p", AnswerText)
+    assert len(gemini.requests) == 2
 
 
 def test_no_connection(gemini):

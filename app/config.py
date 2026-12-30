@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr = SecretStr("")
     gemini_model: str = "gemini-helium"
     gemini_thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"] = "medium"
-    gemini_timeout_seconds: float = Field(default=45, gt=0)
+    gemini_timeout_seconds: float = Field(default=15, gt=0)
     gemini_max_attempts: int = Field(default=3, ge=1, le=5)
 
     database_url: SecretStr = SecretStr(

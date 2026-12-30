@@ -4,6 +4,7 @@
 // untrusted. They are only ever inserted as text, through element() below.
 
 const REQUEST_TIMEOUT_MS = 180_000;
+const SLOW_AFTER_MS = 12_000;
 const MAX_TEXT = 1000; // the API's limit for each piece of text
 
 const PROBLEMS = {
@@ -100,10 +101,11 @@ function answerClarification(answer) {
 async function ask(request) {
   const controller = new AbortController();
   setRunning(controller);
-  const loading = addMessage(
-    "from-assistant loading",
-    element("p", { text: "Working on your question…" }),
-  );
+  const progress = element("p", { text: "Working on your question…" });
+  const loading = addMessage("from-assistant loading", progress);
+  const slow = setTimeout(() => {
+    progress.textContent = "Still working. The AI service is slow right now…";
+  }, SLOW_AFTER_MS);
   const timer = setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
 
   let show;
@@ -127,6 +129,7 @@ async function ask(request) {
     show = () => showProblem(PROBLEMS[kind], request);
   } finally {
     clearTimeout(timer);
+    clearTimeout(slow);
     loading.remove();
     if (running === controller) setRunning(null);
   }
