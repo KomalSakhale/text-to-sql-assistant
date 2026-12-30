@@ -21,4 +21,5 @@ GRANT SELECT ON categories, products, customers, orders, order_items TO assistan
 ALTER ROLE assistant_ro SET default_transaction_read_only = on;
 ALTER ROLE assistant_ro SET statement_timeout = '5s';
 -- Limits disk use by large sorts. Only a superuser can change this one.
-ALTER ROLE assistant_ro SET temp_file_limit = '256MB';
+SELECT 'ALTER ROLE assistant_ro SET temp_file_limit = ''256MB'''
+WHERE (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) \gexec

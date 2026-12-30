@@ -1,0 +1,37 @@
+# The public demo on Render. A push to main is deployed once the GitHub checks have passed.
+services:
+  - type: web
+    name: text-to-sql-assistant
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeployTrigger: checksPass
+    healthCheckPath: /
+    envVars:
+      # Render asks for these three. scripts/setup_hosted_db.py prepares them.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: IMPORT_DATABASE_URL
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
+      - key: GEMINI_BACKUP_MODEL
+        value: gemini-3.5-flash-lite
+      # Visitors try the demo as guests. Only the owner can have an account and add data.
+      - key: ALLOW_GUESTS
+        value: "true"
+      - key: ALLOW_SIGN_UP
+        value: "false"
+      - key: SECURE_COOKIE
+        value: "true"
+      # The free database sleeps and needs a moment to wake.
+      - key: DATABASE_WAIT_SECONDS
+        value: "20"
+      # The free server has 512 MB of memory.
+      - key: IMPORT_MAX_MB
+        value: "10"
+      - key: IMPORT_MAX_ROWS
+        value: "50000"

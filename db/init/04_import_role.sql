@@ -5,11 +5,14 @@
 \set import_password assistant_import_dev
 \getenv import_password IMPORT_DB_PASSWORD
 
-SELECT 'CREATE ROLE assistant_import'
+-- Hosted databases have no superuser. This lets the administrator there create things that
+-- belong to the new role.
+SET createrole_self_grant = 'set, inherit';
+
+SELECT 'CREATE ROLE assistant_import NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS'
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'assistant_import') \gexec
 
 ALTER ROLE assistant_import LOGIN PASSWORD :'import_password'
-    NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
     CONNECTION LIMIT 10;
 
 GRANT CONNECT, CREATE ON DATABASE shop TO assistant_import;

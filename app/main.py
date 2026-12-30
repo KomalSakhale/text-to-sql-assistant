@@ -126,6 +126,18 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
     max_bytes = settings.import_max_mb * 1024 * 1024
     pipeline = Pipeline(llm or create_llm(settings), database, settings.allowed_tables)
 
+    guest_questions = Limiter(
+        settings.guest_questions_per_hour,
+        3600,
+        "You have used the questions of this demo for now. Please try again in an hour.",
+    )
+    all_guest_questions = Limiter(
+        settings.all_guests_questions_per_day,
+        24 * 3600,
+        "This demo has had a lot of visitors today. Please try again tomorrow.",
+    )
+    guest_visits = Limiter(100, 3600, "The demo is very busy. Please try again later.")
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         with database, storage:
@@ -181,6 +193,22 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
 
     SignedIn = Annotated[User, Depends(current_user)]
 
+    def account_owner(user: SignedIn) -> User:
+        if user.guest:
+            raise HTTPException(403, "Guests can only use the demo data. Please sign in first.")
+        return user
+
+    # For everything that stores something.
+    Owner = Annotated[User, Depends(account_owner)]
+
+    def session_info(user: User | None) -> SessionInfo:
+        return SessionInfo(
+            username=user.username if user else None,
+            guest=user.guest if user else False,
+            can_sign_up=accounts.can_sign_up(),
+            can_be_guest=settings.allow_guests,
+        )
+
     def signed_in(response: Response, user: User) -> SessionInfo:
         response.set_cookie(
             SESSION_COOKIE,
@@ -190,15 +218,12 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             samesite="strict",
             secure=settings.secure_cookie,
         )
-        return SessionInfo(username=user.username, can_sign_up=accounts.can_sign_up())
+        return session_info(user)
 
     @app.get("/session")
     def session(request: Request) -> SessionInfo:
         token = request.cookies.get(SESSION_COOKIE)
-        user = accounts.find_session(token) if token else None
-        return SessionInfo(
-            username=user.username if user else None, can_sign_up=accounts.can_sign_up()
-        )
+        return session_info(accounts.find_session(token) if token else None)
 
     @app.post("/session")
     def sign_in(request: Request, response: Response, credentials: Credentials) -> SessionInfo:
@@ -228,6 +253,13 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         if user is None:
             raise HTTPException(409, "That user name is taken. Please choose another one.")
         return signed_in(response, user)
+
+    @app.post("/guest", status_code=201)
+    def start_guest_visit(response: Response) -> SessionInfo:
+        if not settings.allow_guests:
+            raise HTTPException(403, "Please sign in.")
+        guest_visits.count("all")
+        return signed_in(response, accounts.create_guest())
 
     def demo() -> Dataset:
         tables = database.list_tables(settings.allowed_tables)
@@ -275,7 +307,11 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             if dataset.rules:
                 rules += f"\n\nThe owner of the data adds:\n{dataset.rules}"
             source = Source(dataset.id, [table.name for table in dataset.tables], rules)
-        questions.count(user.id)
+        if user.guest:
+            guest_questions.count(user.id)
+            all_guest_questions.count("all")
+        else:
+            questions.count(user.id)
         return pipeline.ask(
             request.question, request.clarifications, source, history=request.history
         )
@@ -286,7 +322,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
 
     @app.post("/datasets/files", status_code=201, responses=IMPORT_ERRORS)
     def import_files(
-        user: SignedIn,
+        user: Owner,
         files: Annotated[list[UploadFile], File()],
         name: Annotated[str, Form(max_length=80)] = "",
     ) -> Dataset:
@@ -305,7 +341,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         return store.add(user, name.strip() or first.stem[:80] or "My data", source[:120], tables)
 
     @app.post("/datasets/postgres", status_code=201, responses=IMPORT_ERRORS)
-    def import_postgres(user: SignedIn, request: PostgresImport) -> Dataset:
+    def import_postgres(user: Owner, request: PostgresImport) -> Dataset:
         tables = read_postgres(
             request.host,
             request.port,
@@ -331,11 +367,11 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         return Preview(columns=result.columns, rows=result.rows)
 
     @app.put("/datasets/{dataset_id}/rules", status_code=204)
-    def save_rules(user: SignedIn, dataset_id: str, request: DatasetRules) -> None:
+    def save_rules(user: Owner, dataset_id: str, request: DatasetRules) -> None:
         changed(store.set_rules(user, dataset_id, request.rules))
 
     @app.put("/datasets/{dataset_id}/sharing", status_code=204)
-    def save_sharing(user: SignedIn, dataset_id: str, request: DatasetSharing) -> None:
+    def save_sharing(user: Owner, dataset_id: str, request: DatasetSharing) -> None:
         changed(store.set_shared(user, dataset_id, request.shared))
 
     @app.put(
@@ -343,11 +379,11 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         status_code=204,
         responses={400: {"model": ErrorResponse}},
     )
-    def save_private_columns(user: SignedIn, dataset_id: str, request: PrivateColumns) -> None:
+    def save_private_columns(user: Owner, dataset_id: str, request: PrivateColumns) -> None:
         changed(store.set_private_columns(user, dataset_id, request.private_columns))
 
     @app.delete("/datasets/{dataset_id}", status_code=204)
-    def delete_dataset(user: SignedIn, dataset_id: str) -> None:
+    def delete_dataset(user: Owner, dataset_id: str) -> None:
         changed(store.delete(user, dataset_id))
 
     @app.get("/health", responses={503: {"model": ErrorResponse}})

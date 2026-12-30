@@ -172,7 +172,9 @@ class Credentials(BaseModel):
 
 class SessionInfo(BaseModel):
     username: str | None = Field(description="Null when nobody is signed in.")
+    guest: bool = False
     can_sign_up: bool
+    can_be_guest: bool
 
 
 class Preview(BaseModel):

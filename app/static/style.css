@@ -239,6 +239,7 @@ textarea {
   letter-spacing: 0;
 }
 
+.gold,
 #sidebar .primary {
   border-color: transparent;
   background: linear-gradient(135deg, #ffd27a, #f0a830);
@@ -1163,6 +1164,34 @@ legend {
 
 #sign-in h1 em {
   display: block;
+}
+
+#guest-form {
+  margin-top: 1.5rem;
+}
+
+#guest-form p {
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+}
+
+#guest-form .error {
+  color: var(--text);
+}
+
+.gold {
+  min-height: 3.2rem;
+  padding-inline: 1.75rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.hero :focus-visible {
+  outline-color: #ffd27a;
+}
+
+#sign-in-form :focus-visible {
+  outline-color: var(--accent);
 }
 
 #sign-in-form {

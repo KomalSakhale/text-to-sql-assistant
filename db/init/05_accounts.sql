@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS assistant_data.users (
     created_at    timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE assistant_data.users OWNER TO assistant_import;
+-- A guest tries the demo without an account. The row goes when the visit has ended.
+ALTER TABLE assistant_data.users ADD COLUMN IF NOT EXISTS guest boolean NOT NULL DEFAULT false;
 
 -- Only a hash of each token is kept, so a copy of this table cannot be used to sign in.
 CREATE TABLE IF NOT EXISTS assistant_data.sessions (

@@ -139,7 +139,10 @@ async function ask(request) {
       const reply = await response.json();
       show = () => showReply(reply, request);
     } else {
-      show = () => showProblem(PROBLEMS[response.status] ?? PROBLEMS.other, request);
+      // Only the server knows which limit was reached.
+      const reply = response.status === 429 ? await response.json().catch(() => ({})) : {};
+      const problem = reply.detail ?? PROBLEMS[response.status] ?? PROBLEMS.other;
+      show = () => showProblem(problem, request);
     }
   } catch (error) {
     if (controller.signal.reason === "new chat") return;

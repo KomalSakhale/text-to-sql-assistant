@@ -250,6 +250,35 @@ clarification should win there. The useful findings are:
 The dataset is small and matches the demo database, so the numbers do not predict accuracy
 on your data. Write cases for your own database in `evals/dataset.json`.
 
+## Put it online
+
+This puts a public demo on two free services: [Neon](https://neon.com) keeps the database and
+[Render](https://render.com) runs the app. Visitors choose **Try the demo** and need no account.
+They can ask about the demo shop and the data you share, and cannot add or change anything.
+
+1. **Create a Neon project** with PostgreSQL 16 in Singapore. Choose **Connect** and copy the
+   connection string into `.env` as `HOSTED_ADMIN_URL=...`.
+2. **Prepare the database.** This creates the demo data and the two roles, and writes three
+   values to `.env.hosted`.
+
+   ```
+   docker compose up -d --wait db
+   uv run python scripts/setup_hosted_db.py
+   ```
+
+3. **Create the app.** In Render, choose **New**, **Blueprint** and this repository, and paste the
+   three values from `.env.hosted`. `render.yaml` has the other settings.
+4. **Open the site and create your account straight away.** Only the first one can be created.
+
+**Updates.** Render deploys each push to `main` once the GitHub checks have passed. If a change
+touches `04_import_role.sql` or `05_accounts.sql`, run the script in step 2 again before you push.
+It keeps accounts and data.
+
+**Limits.** The free server sleeps after 15 minutes without visitors, and then needs about a minute
+to start. Each guest can ask 15 questions an hour and all guests together 150 a day. Change this
+with `GUEST_QUESTIONS_PER_HOUR` and `ALL_GUESTS_QUESTIONS_PER_DAY`. A restart sets the counts
+back to zero, so use a Gemini key without billing.
+
 ## Replace the demo with a live database
 
 To copy tables, use **Add data**. Follow these steps to query a PostgreSQL database directly, so

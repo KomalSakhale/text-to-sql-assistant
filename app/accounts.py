@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from app.storage import Storage
 
 SESSION_DAYS = 7
+GUEST_SESSION_DAYS = 1
 # scrypt needs this much work for every guess, so a stolen hash is slow to crack.
 SCRYPT = {"n": 2**14, "r": 8, "p": 5, "maxmem": 64 * 1024 * 1024}
 
@@ -17,6 +18,7 @@ SCRYPT = {"n": 2**14, "r": 8, "p": 5, "maxmem": 64 * 1024 * 1024}
 class User:
     id: str
     username: str
+    guest: bool = False
 
 
 def hash_password(password: str) -> str:
@@ -34,6 +36,9 @@ def password_matches(password: str, stored: str) -> bool:
 NOBODY = hash_password(secrets.token_hex(16))
 
 
+ANY_ACCOUNT = "SELECT 1 FROM assistant_data.users WHERE NOT guest LIMIT 1"
+
+
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -48,9 +53,7 @@ class Accounts:
         if self._allow_sign_up:
             return True
         with self._storage.transaction() as connection:
-            return (
-                connection.execute("SELECT 1 FROM assistant_data.users LIMIT 1").fetchone() is None
-            )
+            return connection.execute(ANY_ACCOUNT).fetchone() is None
 
     def create(self, username: str, password: str) -> User | None:
         """Return the new user, or None if the name is taken."""
@@ -59,7 +62,7 @@ class Accounts:
         with self._storage.transaction() as connection:
             # One at a time, so that only one account can be the first.
             connection.execute("LOCK TABLE assistant_data.users IN SHARE ROW EXCLUSIVE MODE")
-            first = not connection.execute("SELECT 1 FROM assistant_data.users LIMIT 1").fetchone()
+            first = connection.execute(ANY_ACCOUNT).fetchone() is None
             created = connection.execute(
                 "INSERT INTO assistant_data.users (id, username, password_hash)"
                 " VALUES (%s, %s, %s) ON CONFLICT (username) DO NOTHING",
@@ -74,10 +77,29 @@ class Accounts:
                 )
         return user
 
+    def create_guest(self) -> User:
+        number = secrets.token_hex(6)
+        # A user name cannot hold a space, so nobody can take this name or sign in with it.
+        user = User(f"u_{number}", f"guest {number}", guest=True)
+        with self._storage.transaction() as connection:
+            # Visits that have ended. The hour spares a visitor who is just arriving.
+            connection.execute(
+                "DELETE FROM assistant_data.users u WHERE guest"
+                " AND created_at < now() - interval '1 hour' AND NOT EXISTS (SELECT 1"
+                " FROM assistant_data.sessions s WHERE s.user_id = u.id AND s.expires_at > now())"
+            )
+            connection.execute(
+                "INSERT INTO assistant_data.users (id, username, password_hash, guest)"
+                " VALUES (%s, %s, '', true)",
+                [user.id, user.username],
+            )
+        return user
+
     def check_password(self, username: str, password: str) -> User | None:
         with self._storage.transaction() as connection:
             row = connection.execute(
-                "SELECT id, username, password_hash FROM assistant_data.users WHERE username = %s",
+                "SELECT id, username, password_hash FROM assistant_data.users WHERE username = %s"
+                " AND NOT guest",
                 [username],
             ).fetchone()
         matches = password_matches(password, row["password_hash"] if row else NOBODY)
@@ -90,14 +112,14 @@ class Accounts:
             connection.execute(
                 "INSERT INTO assistant_data.sessions (token_hash, user_id, expires_at)"
                 " VALUES (%s, %s, now() + make_interval(days => %s))",
-                [_token_hash(token), user.id, SESSION_DAYS],
+                [_token_hash(token), user.id, GUEST_SESSION_DAYS if user.guest else SESSION_DAYS],
             )
         return token
 
     def find_session(self, token: str) -> User | None:
         with self._storage.transaction() as connection:
             row = connection.execute(
-                "SELECT u.id, u.username FROM assistant_data.sessions s"
+                "SELECT u.id, u.username, u.guest FROM assistant_data.sessions s"
                 " JOIN assistant_data.users u ON u.id = s.user_id"
                 " WHERE s.token_hash = %s AND s.expires_at > now()",
                 [_token_hash(token)],

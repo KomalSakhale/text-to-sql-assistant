@@ -25,6 +25,8 @@ jobs:
         run: uv run ruff format --check .
       - name: Tests
         run: uv run pytest
+      - name: Start without the development packages, as the web host does
+        run: uv run --isolated --locked --no-dev python -c "import app.main"
       - name: Database logs
         if: failure()
         run: docker compose logs db-test

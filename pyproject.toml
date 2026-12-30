@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi",
     "google-genai",
+    "httpx",
     "psycopg[binary,pool]",
     "pydantic",
     "pydantic-settings",
@@ -18,7 +19,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx",
     "openpyxl>=3.1.5",
     "pytest",
     "ruff",

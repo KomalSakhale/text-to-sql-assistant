@@ -84,7 +84,7 @@ A refused or failing query is repaired once. If it fails again, the assistant sa
   [app/pipeline.py](app/pipeline.py).
 
 **Built with** Python, FastAPI, PostgreSQL 16, Google Gemini, sqlglot, Pydantic and plain
-JavaScript. 408 automated tests run against a real PostgreSQL.
+JavaScript. 412 automated tests run against a real PostgreSQL.
 
 ## Try it
 

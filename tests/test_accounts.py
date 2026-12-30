@@ -44,7 +44,12 @@ def sign_in(client, name, password=PASSWORD):
 
 def test_sign_up_sign_out_and_sign_in(start):
     client = start()
-    assert client.get("/session").json() == {"username": None, "can_sign_up": True}
+    assert client.get("/session").json() == {
+        "username": None,
+        "guest": False,
+        "can_sign_up": True,
+        "can_be_guest": False,
+    }
     name = sign_up(client)
     assert client.get("/session").json()["username"] == name
 
@@ -75,7 +80,7 @@ def test_everything_but_the_page_needs_a_sign_in(start):
         assert client.request(method, path, **body).status_code == 401, path
     # Fails when a route is added without being listed above.
     routes = {p for p in client.get("/openapi.json").json()["paths"]}
-    assert len(routes - {"/session", "/users", "/health"}) == 9
+    assert len(routes - {"/session", "/users", "/guest", "/health"}) == 9
 
 
 def test_a_signed_out_token_no_longer_works(start):
@@ -155,6 +160,71 @@ def test_guessing_a_password_is_limited(start):
     assert sign_in(client, name).status_code == 429
 
 
+# --- Guests ---
+
+
+def test_guests_are_off_by_default(start):
+    assert start().post("/guest").status_code == 403
+
+
+def test_a_guest_can_look_at_the_demo_and_store_nothing(start):
+    client = start(allow_guests=True, allow_sign_up=False)
+    assert client.get("/session").json()["can_be_guest"] is True
+    assert client.post("/guest").json()["guest"] is True
+    assert client.get("/session").json()["guest"] is True
+    assert client.get("/datasets").json()["datasets"][0]["id"] == "demo"
+    assert client.get("/datasets/demo/tables/orders").status_code == 200
+    details = {"host": "h", "database": "d", "user": "u"}
+    for method, path, body in [
+        ("POST", "/datasets/files", {"files": {"files": ("a.csv", "a\n1\n")}}),
+        ("POST", "/datasets/postgres", {"json": details}),
+        ("PUT", "/datasets/x/rules", {"json": {"rules": ""}}),
+        ("PUT", "/datasets/x/sharing", {"json": {"shared": True}}),
+        ("PUT", "/datasets/x/private-columns", {"json": {"private_columns": {}}}),
+        ("DELETE", "/datasets/x", {}),
+    ]:
+        assert client.request(method, path, **body).status_code == 403, path
+
+
+def test_guests_have_their_own_limits(start):
+    def ask(client):
+        # 500 is the fake LLM, which has no reply here. It means that the limit let it through.
+        return client.post("/ask", json={"question": "q"}).status_code
+
+    def new_visit(client):
+        assert client.post("/guest").status_code == 201
+
+    client = start(allow_guests=True, guest_questions_per_hour=2)
+    new_visit(client)
+    assert [ask(client) for _ in range(3)] == [500, 500, 429]
+    new_visit(client)
+    assert ask(client) == 500
+
+    client = start(allow_guests=True, all_guests_questions_per_day=2)
+    codes = []
+    for _ in range(3):
+        new_visit(client)
+        codes.append(ask(client))
+    assert codes == [500, 500, 429]
+    sign_up(client)
+    assert ask(client) == 500  # guests cannot use up the questions of an account
+
+
+def test_old_guests_are_removed_and_nobody_can_sign_in_as_one(start, store):
+    client = start(allow_guests=True)
+    name = client.post("/guest").json()["username"]
+    assert sign_in(client, name).status_code == 422
+    client.delete("/session")
+    store.execute(
+        "UPDATE assistant_data.users SET created_at = now() - interval '2 hours'"
+        " WHERE username = %s",
+        [name],
+    )
+    client.post("/guest")
+    found = store.execute("SELECT 1 FROM assistant_data.users WHERE username = %s", [name])
+    assert found.fetchone() is None
+
+
 class OneTransaction:
     """Storage whose changes are all undone at the end."""
 
@@ -177,6 +247,7 @@ def test_the_first_account_takes_over_data_from_before_accounts():
             " VALUES ('ds_old', 'Old', 'old.csv', '[]', '[]', '[]')"
         )
         accounts = Accounts(OneTransaction(connection), allow_sign_up=False)
+        accounts.create_guest()  # a visitor does not count as the first account
         assert accounts.can_sign_up()
         first = accounts.create("first", PASSWORD)
         assert not accounts.can_sign_up()

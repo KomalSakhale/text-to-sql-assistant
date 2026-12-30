@@ -17,10 +17,12 @@ function show(isNew) {
   form.querySelector(".error").hidden = true;
 }
 
-function enter(username, onSignedIn) {
+function enter({ username, guest }, onSignedIn) {
   byId("sign-in").hidden = true;
   for (const id of ["sidebar", "page"]) byId(id).hidden = false;
-  byId("username").textContent = username;
+  byId("username").textContent = guest ? "guest" : username;
+  byId("sign-out").textContent = guest ? "Leave" : "Sign out";
+  byId("add-data").hidden = guest;
   onSignedIn();
 }
 
@@ -39,7 +41,13 @@ export async function startAuth(onSignedIn) {
     });
     if (!reply) return;
     form.reset();
-    enter(reply.username, onSignedIn);
+    enter(reply, onSignedIn);
+  });
+  const guestForm = byId("guest-form");
+  guestForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const reply = await sendForm(guestForm, "/guest", { method: "POST" }, "Opening the demo…");
+    if (reply) enter(reply, onSignedIn);
   });
   byId("sign-out").addEventListener("click", async () => {
     await fetch("/session", { method: "DELETE" }).catch(() => {});
@@ -47,16 +55,17 @@ export async function startAuth(onSignedIn) {
     location.reload();
   });
 
-  let session = { username: null, can_sign_up: true };
+  let session = { username: null, can_sign_up: true, can_be_guest: false };
   try {
     const response = await fetch("/session");
     if (response.ok) session = await response.json();
   } catch {
     // Signing in shows the problem.
   }
-  if (session.username) return enter(session.username, onSignedIn);
+  if (session.username) return enter(session, onSignedIn);
   show(false);
   byId("switch-line").hidden = !session.can_sign_up;
+  guestForm.hidden = !session.can_be_guest;
   byId("sign-in").hidden = false;
-  form.elements.username.focus();
+  (session.can_be_guest ? byId("try-demo") : form.elements.username).focus();
 }

@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     # Set to true behind HTTPS. A browser then never sends the sign-in over plain HTTP.
     secure_cookie: bool = False
     questions_per_hour: int = Field(default=60, ge=1)
+    # For a public demo: visitors may try the demo data without an account.
+    allow_guests: bool = False
+    guest_questions_per_hour: int = Field(default=15, ge=1)
+    all_guests_questions_per_day: int = Field(default=150, ge=1)
 
     database_url: SecretStr = SecretStr(
         "postgresql://assistant_ro:assistant_ro_dev@127.0.0.1:5433/shop"
