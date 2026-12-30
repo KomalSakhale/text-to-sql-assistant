@@ -1,0 +1,43 @@
+"""Settings from environment variables and .env. Environment variables win."""
+
+from functools import lru_cache
+from typing import Annotated, Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    # extra="ignore": .env also holds the Docker Compose passwords, which the app never uses.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_model: str = "gemini-helium"
+    gemini_thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"] = "medium"
+    gemini_timeout_seconds: float = Field(default=45, gt=0)
+    gemini_max_attempts: int = Field(default=3, ge=1, le=5)
+
+    database_url: SecretStr = SecretStr(
+        "postgresql://assistant_ro:assistant_ro_dev@127.0.0.1:5433/shop"
+    )
+    allowed_tables: Annotated[tuple[str, ...], NoDecode] = (
+        "categories",
+        "products",
+        "customers",
+        "orders",
+        "order_items",
+    )
+    statement_timeout_ms: int = Field(default=5000, ge=100)
+    max_rows: int = Field(default=200, ge=1)
+
+    @field_validator("allowed_tables", mode="before")
+    @classmethod
+    def split_table_names(cls, value: object) -> object:
+        if isinstance(value, str):
+            return tuple(name.strip() for name in value.split(",") if name.strip())
+        return value
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

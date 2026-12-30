@@ -1,0 +1,16 @@
+# Added on top of ../docker-compose.yml by the dev container.
+services:
+  app:
+    image: mcr.microsoft.com/devcontainers/python:3.13
+    command: sleep infinity
+    volumes:
+      # Relative paths resolve from the first compose file, the project root.
+      - .:/workspace
+    environment:
+      DATABASE_URL: postgresql://assistant_ro:${APP_DB_PASSWORD:-assistant_ro_dev}@db:5432/shop
+      # Outside the workspace, so it never collides with a Windows or macOS .venv.
+      UV_PROJECT_ENVIRONMENT: /home/vscode/.venv
+      UV_LINK_MODE: copy
+    depends_on:
+      db:
+        condition: service_healthy

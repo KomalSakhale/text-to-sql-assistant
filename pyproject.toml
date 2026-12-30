@@ -1,0 +1,37 @@
+[project]
+name = "text-to-sql-assistant"
+version = "0.1.0"
+description = "Ask a PostgreSQL database questions in plain English, safely."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "google-genai",
+    "psycopg[binary,pool]",
+    "pydantic",
+    "pydantic-settings",
+    "sqlglot",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = ["httpx", "pytest", "ruff"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use assert, and deliberately contain dangerous SQL.
+"tests/*" = ["S101", "S608"]
