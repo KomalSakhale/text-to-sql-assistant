@@ -115,13 +115,23 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         wait_seconds=settings.database_wait_seconds,
     )
     accounts = Accounts(storage, allow_sign_up=settings.allow_sign_up)
-    store = DatasetStore(storage, max_rows=settings.import_max_rows)
+    store = DatasetStore(
+        storage,
+        max_rows=settings.import_max_rows,
+        max_datasets=settings.max_datasets_per_account,
+        max_database_mb=settings.max_database_mb,
+    )
     wrong_passwords = Limiter(10, 900, "Too many tries. Please wait 15 minutes.")
     sign_ups = Limiter(20, 3600, "Too many new accounts. Please try again later.")
     questions = Limiter(
         settings.questions_per_hour,
         3600,
         "You have asked a lot of questions in the last hour. Please try again later.",
+    )
+    all_questions = Limiter(
+        settings.all_accounts_questions_per_day,
+        24 * 3600,
+        "This site has answered a lot of questions today. Please try again tomorrow.",
     )
     max_bytes = settings.import_max_mb * 1024 * 1024
     pipeline = Pipeline(llm or create_llm(settings), database, settings.allowed_tables)
@@ -207,6 +217,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             guest=user.guest if user else False,
             can_sign_up=accounts.can_sign_up(),
             can_be_guest=settings.allow_guests,
+            can_share=settings.allow_sharing,
         )
 
     def signed_in(response: Response, user: User) -> SessionInfo:
@@ -312,6 +323,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             all_guest_questions.count("all")
         else:
             questions.count(user.id)
+            all_questions.count("all")
         return pipeline.ask(
             request.question, request.clarifications, source, history=request.history
         )
@@ -350,6 +362,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             request.password.get_secret_value(),
             request.db_schema,
             settings.import_max_rows,
+            allow_private=settings.import_from_private_addresses,
         )
         source = f"PostgreSQL: {request.database}"
         return store.add(user, request.name.strip() or request.database[:80], source, tables)
@@ -372,6 +385,8 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
 
     @app.put("/datasets/{dataset_id}/sharing", status_code=204)
     def save_sharing(user: Owner, dataset_id: str, request: DatasetSharing) -> None:
+        if request.shared and not settings.allow_sharing:
+            raise HTTPException(403, "Sharing is switched off on this site.")
         changed(store.set_shared(user, dataset_id, request.shared))
 
     @app.put(

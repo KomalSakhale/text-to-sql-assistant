@@ -22,7 +22,10 @@
           </p>
           <form id="guest-form" hidden>
             <button type="submit" id="try-demo" class="gold">Try the demo</button>
-            <p>No account needed. It uses made-up shop data.</p>
+            <p>
+              No account needed. It uses made-up shop data.
+              <span id="guest-account-hint">To use your own data, create an account.</span>
+            </p>
             <p class="error" role="alert" hidden></p>
           </form>
         </div>
@@ -57,6 +60,7 @@
         <button type="button" id="close-sidebar" class="icon-button phone-only" aria-label="Close menu">✕</button>
       </div>
       <button type="button" id="add-data" class="primary">+ Add data</button>
+      <button type="button" id="guest-sign-up" class="primary" hidden>Use your own data</button>
       <h2 id="datasets-title">Your data</h2>
       <ul id="datasets" aria-labelledby="datasets-title"></ul>
       <button type="button" id="show-demo" class="side-button" hidden>Show Demo shop again</button>
@@ -197,7 +201,8 @@
       <div id="owner-only">
         <section aria-labelledby="permissions-title">
           <h3 id="permissions-title">Who can use this data</h3>
-          <label class="check">
+          <p id="only-you" class="note">Only you can see it and ask questions about it.</p>
+          <label class="check" id="sharing">
             <input type="checkbox" id="shared">
             Let every account on this site ask questions about it
           </label>

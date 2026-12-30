@@ -7,8 +7,10 @@ value fits, so nothing is lost: when in doubt it stays text.
 
 import csv
 import io
+import ipaddress
 import json
 import re
+import socket
 import sqlite3
 import tempfile
 import unicodedata
@@ -232,13 +234,34 @@ def _looks_like_data(value: Any) -> bool:
 # --- Reading another PostgreSQL database ---
 
 
+def public_address(host: str) -> str:
+    """Look up a host, and refuse it if it could be this server or its private network."""
+    try:
+        found = {str(info[4][0]) for info in socket.getaddrinfo(host, None)}
+    except (OSError, UnicodeError) as error:
+        raise ImportProblem("I could not find that address. Please check it.") from error
+    if not all(ipaddress.ip_address(address).is_global for address in found):
+        raise ImportProblem("That address is private. This site can only reach public databases.")
+    return min(found, key=lambda address: ":" in address)  # IPv4 when there is a choice
+
+
 def read_postgres(
-    host: str, port: int, database: str, user: str, password: str, schema: str, max_rows: int
+    host: str,
+    port: int,
+    database: str,
+    user: str,
+    password: str,
+    schema: str,
+    max_rows: int,
+    *,
+    allow_private: bool = True,
 ) -> list[RawTable]:
     """Copy the tables of one schema. The connection is read-only and nothing is kept."""
+    # Connecting to the checked address itself, so that a second lookup cannot give another one.
+    address = None if allow_private else public_address(host)
     try:
         with psycopg.connect(
-            host=host, port=port, dbname=database, user=user, password=password,
+            host=host, hostaddr=address, port=port, dbname=database, user=user, password=password,
             connect_timeout=8,
             options="-c default_transaction_read_only=on -c statement_timeout=60000",
         ) as connection:  # fmt: skip

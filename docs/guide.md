@@ -201,7 +201,8 @@ What you should know:
   for anything private.
 - **Imported data stays in your PostgreSQL** until you delete it in View data.
 - **Before you put it online:** serve it over HTTPS, set `SECURE_COOKIE=true`, change every
-  password in `.env`, and set `ALLOW_SIGN_UP=false` once your team has accounts. The limits are
+  password in `.env`, and set `ALLOW_SIGN_UP=false` once your team has accounts. If strangers may
+  join, use the limits in `render.yaml`. The counts are
   kept in memory, so run one server process or move them to a shared store.
 - **There is no password reset, no single sign-on and no audit log.**
 - **A permitted demo table is fully readable.** To hide a column there, grant access to a view that
@@ -254,7 +255,8 @@ on your data. Write cases for your own database in `evals/dataset.json`.
 
 This puts a public demo on two free services: [Neon](https://neon.com) keeps the database and
 [Render](https://render.com) runs the app. Visitors choose **Try the demo** and need no account.
-They can ask about the demo shop and the data you share, and cannot add or change anything.
+They can ask about the demo shop, and cannot add or change anything. To try their own data, they
+create an account.
 
 1. **Create a Neon project** with PostgreSQL 16 or 18 in Singapore. Choose **Connect** and copy the
    connection string into `.env` as `HOSTED_ADMIN_URL=...`.
@@ -268,16 +270,26 @@ They can ask about the demo shop and the data you share, and cannot add or chang
 
 3. **Create the app.** In Render, choose **New**, **Blueprint** and this repository, and paste the
    three values from `.env.hosted`. `render.yaml` has the other settings.
-4. **Open the site and create your account straight away.** Only the first one can be created.
+4. **Open the site and create your account.**
 
 **Updates.** Render deploys each push to `main` once the GitHub checks have passed. If a change
 touches `04_import_role.sql` or `05_accounts.sql`, run the script in step 2 again before you push.
 It keeps accounts and data.
 
 **Limits.** The free server sleeps after 15 minutes without visitors, and then needs about a minute
-to start. Each guest can ask 15 questions an hour and all guests together 150 a day. Change this
-with `GUEST_QUESTIONS_PER_HOUR` and `ALL_GUESTS_QUESTIONS_PER_DAY`. A restart sets the counts
-back to zero, so use a Gemini key without billing.
+to start. `render.yaml` sets the rest:
+
+| | Guests | Accounts |
+|---|---|---|
+| Questions for each | 15 an hour | 20 an hour |
+| Questions for all together | 150 a day | 150 a day |
+| Own data | none | 3 datasets of up to 10 MB |
+
+- Imports stop when the whole database reaches 400 MB.
+- Accounts cannot share data, because strangers could then put anything in front of your visitors.
+- Data can only be copied from databases on the internet, not from private addresses.
+- A restart sets the question counts back to zero, so use a Gemini key without billing.
+- To allow no new accounts, set `ALLOW_SIGN_UP` to `"false"` there.
 
 ## Replace the demo with a live database
 

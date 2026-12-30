@@ -59,9 +59,13 @@ def _for_reader(row: dict) -> Dataset:
 
 
 class DatasetStore:
-    def __init__(self, storage: Storage, *, max_rows: int) -> None:
+    def __init__(
+        self, storage: Storage, *, max_rows: int, max_datasets: int, max_database_mb: int
+    ) -> None:
         self._transaction = storage.transaction
         self._max_rows = max_rows
+        self._max_datasets = max_datasets
+        self._max_database_mb = max_database_mb
 
     def list_all(self, user: User) -> list[Dataset]:
         with self._transaction() as connection:
@@ -80,6 +84,17 @@ class DatasetStore:
     def add(self, user: User, name: str, source: str, raw: list[RawTable]) -> Dataset:
         dataset_id = f"ds_{secrets.token_hex(6)}"
         with self._transaction() as connection:
+            # One import at a time for each account, so that two at once cannot pass the limit.
+            connection.execute(
+                "SELECT 1 FROM assistant_data.users WHERE id = %s FOR NO KEY UPDATE", [user.id]
+            )
+            [count] = connection.execute(
+                "SELECT COUNT(*) AS n FROM assistant_data.datasets WHERE owner_id = %s", [user.id]
+            )
+            if count["n"] >= self._max_datasets:
+                raise ImportProblem(
+                    f"You can keep up to {self._max_datasets} datasets. Delete one first."
+                )
             words = connection.execute("SELECT word FROM pg_get_keywords() WHERE catcode <> 'U'")
             reserved = {row["word"] for row in words}
             reserved |= FUNCTIONS_THAT_LOOK_LIKE_COLUMNS | SYSTEM_COLUMNS
@@ -138,6 +153,10 @@ class DatasetStore:
                     Jsonb(private),
                 ],
             )
+            # Checked last, when the new tables count too. Raising undoes the import.
+            [size] = connection.execute("SELECT pg_database_size(current_database()) AS bytes")
+            if size["bytes"] > self._max_database_mb * 1024 * 1024:
+                raise ImportProblem("This site has no space left for more data.")
         return _for_reader(dataset.model_dump())
 
     @staticmethod

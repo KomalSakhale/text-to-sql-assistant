@@ -1122,6 +1122,13 @@ legend {
 
 /* Signing in */
 
+/* Data that is already shared keeps its box, so that sharing can be ended. */
+.no-sharing #sharing:not(:has(:checked)),
+body:not(.no-sharing) #only-you,
+#only-you:has(~ #sharing :checked) {
+  display: none;
+}
+
 #account {
   display: flex;
   align-items: center;

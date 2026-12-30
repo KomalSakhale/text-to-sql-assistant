@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # Set to true behind HTTPS. A browser then never sends the sign-in over plain HTTP.
     secure_cookie: bool = False
     questions_per_hour: int = Field(default=60, ge=1)
+    all_accounts_questions_per_day: int = Field(default=2000, ge=1)
+    # Shared data is shown to everyone, so a site that strangers can join should not allow it.
+    allow_sharing: bool = True
     # For a public demo: visitors may try the demo data without an account.
     allow_guests: bool = False
     guest_questions_per_hour: int = Field(default=15, ge=1)
@@ -35,6 +38,10 @@ class Settings(BaseSettings):
     )
     import_max_mb: int = Field(default=50, ge=1)
     import_max_rows: int = Field(default=200_000, ge=1)
+    max_datasets_per_account: int = Field(default=100, ge=1)
+    max_database_mb: int = Field(default=20_000, ge=1)
+    # Set to false where strangers can sign up. They could otherwise reach the server's network.
+    import_from_private_addresses: bool = True
     allowed_tables: Annotated[tuple[str, ...], NoDecode] = (
         "categories",
         "products",

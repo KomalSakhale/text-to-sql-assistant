@@ -3,6 +3,7 @@
 import { byId, sendForm } from "/static/dom.js";
 
 const form = byId("sign-in-form");
+const SIGN_UP = "#sign-up"; // opens the page with the form for a new account
 let creating = false;
 
 function show(isNew) {
@@ -17,12 +18,14 @@ function show(isNew) {
   form.querySelector(".error").hidden = true;
 }
 
-function enter({ username, guest }, onSignedIn) {
+function enter({ username, guest, can_sign_up, can_share }, onSignedIn) {
   byId("sign-in").hidden = true;
   for (const id of ["sidebar", "page"]) byId(id).hidden = false;
   byId("username").textContent = guest ? "guest" : username;
   byId("sign-out").textContent = guest ? "Leave" : "Sign out";
   byId("add-data").hidden = guest;
+  byId("guest-sign-up").hidden = !(guest && can_sign_up);
+  document.body.classList.toggle("no-sharing", !can_share);
   onSignedIn();
 }
 
@@ -49,13 +52,18 @@ export async function startAuth(onSignedIn) {
     const reply = await sendForm(guestForm, "/guest", { method: "POST" }, "Opening the demo…");
     if (reply) enter(reply, onSignedIn);
   });
-  byId("sign-out").addEventListener("click", async () => {
+  const leave = async () => {
     await fetch("/session", { method: "DELETE" }).catch(() => {});
     // Loading the page again also clears the chat from the screen and from memory.
     location.reload();
+  };
+  byId("sign-out").addEventListener("click", leave);
+  byId("guest-sign-up").addEventListener("click", () => {
+    location.hash = SIGN_UP;
+    leave();
   });
 
-  let session = { username: null, can_sign_up: true, can_be_guest: false };
+  let session = { username: null, can_sign_up: true, can_be_guest: false, can_share: true };
   try {
     const response = await fetch("/session");
     if (response.ok) session = await response.json();
@@ -63,9 +71,12 @@ export async function startAuth(onSignedIn) {
     // Signing in shows the problem.
   }
   if (session.username) return enter(session, onSignedIn);
-  show(false);
+  const wantsAccount = location.hash === SIGN_UP && session.can_sign_up;
+  history.replaceState(null, "", location.pathname);
+  show(wantsAccount);
+  byId("guest-account-hint").hidden = !session.can_sign_up;
   byId("switch-line").hidden = !session.can_sign_up;
   guestForm.hidden = !session.can_be_guest;
   byId("sign-in").hidden = false;
-  (session.can_be_guest ? byId("try-demo") : form.elements.username).focus();
+  (session.can_be_guest && !wantsAccount ? byId("try-demo") : form.elements.username).focus();
 }

@@ -175,6 +175,7 @@ class SessionInfo(BaseModel):
     guest: bool = False
     can_sign_up: bool
     can_be_guest: bool
+    can_share: bool
 
 
 class Preview(BaseModel):

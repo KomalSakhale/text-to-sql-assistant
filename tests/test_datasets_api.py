@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.conninfo import conninfo_to_dict
 
+from app import importers
 from app.config import get_settings
 from app.main import create_app
 from tests.conftest import sign_up
@@ -276,6 +277,58 @@ def test_data_is_only_visible_to_its_owner_until_it_is_shared(api):
         assert response.status_code == 404
     assert asha.put(f"{url}/sharing", json={"shared": False}).status_code == 204
     assert ask(ravi, dataset).status_code == 404
+
+
+def test_sharing_can_be_switched_off(api):
+    client, _ = api(allow_sharing=False)
+    assert client.get("/session").json()["can_share"] is False
+    url = f"/datasets/{upload(client, ('sales.csv', CSV)).json()['id']}/sharing"
+    assert client.put(url, json={"shared": True}).status_code == 403
+    assert client.put(url, json={"shared": False}).status_code == 204
+
+
+def test_an_account_can_keep_a_limited_number_of_datasets(api):
+    client, _ = api(max_datasets_per_account=1)
+    first = upload(client, ("a.csv", CSV)).json()["id"]
+    refused = upload(client, ("b.csv", CSV))
+    assert (refused.status_code, "Delete one first" in refused.text) == (400, True)
+    client.delete(f"/datasets/{first}")
+    assert upload(client, ("b.csv", CSV)).status_code == 201
+
+
+def test_a_full_database_takes_no_more_data(api):
+    client, _ = api(max_database_mb=1)  # an empty PostgreSQL database is already larger
+    response = upload(client, ("a.csv", CSV))
+    assert (response.status_code, "no space left" in response.text) == (400, True)
+    assert not [d for d in client.get("/datasets").json()["datasets"] if d["mine"]]
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["127.0.0.1", "localhost", "10.0.0.5", "169.254.169.254", "::1", "::ffff:127.0.0.1",
+     "0.0.0.0", "2130706433", "/var/run/postgresql", "127.0.0.1,8.8.8.8"],  # noqa: S104
+)  # fmt: skip
+def test_a_public_site_does_not_connect_to_private_addresses(api, monkeypatch, host):
+    monkeypatch.setattr(importers.psycopg, "connect", lambda **_: pytest.fail("it connected"))
+    client, _ = api(import_from_private_addresses=False)
+    details = {"host": host, "database": "d", "user": "u"}
+    response = client.post("/datasets/postgres", json=details)
+    assert (response.status_code, "address" in response.text) == (400, True)
+
+
+def test_a_public_address_is_used_as_it_was_checked(monkeypatch):
+    seen = {}
+
+    def connect(**options):
+        seen.update(options)
+        raise importers.psycopg.OperationalError
+
+    monkeypatch.setattr(importers.psycopg, "connect", connect)
+    found = [(0, 0, 0, "", ("8.8.8.8", 0))]
+    monkeypatch.setattr(importers.socket, "getaddrinfo", lambda *_: found)
+    with pytest.raises(importers.ImportProblem):
+        importers.read_postgres("db.example", 5432, "d", "u", "p", "s", 9, allow_private=False)
+    assert (seen["host"], seen["hostaddr"]) == ("db.example", "8.8.8.8")
 
 
 STAFF = "Name,City,Salary\nAsha,Pune,900\nRavi,Pune,700\nMeena,Lima,800\n"

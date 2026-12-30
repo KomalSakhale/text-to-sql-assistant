@@ -49,6 +49,7 @@ def test_sign_up_sign_out_and_sign_in(start):
         "guest": False,
         "can_sign_up": True,
         "can_be_guest": False,
+        "can_share": True,
     }
     name = sign_up(client)
     assert client.get("/session").json()["username"] == name
@@ -208,6 +209,17 @@ def test_guests_have_their_own_limits(start):
     assert codes == [500, 500, 429]
     sign_up(client)
     assert ask(client) == 500  # guests cannot use up the questions of an account
+
+
+def test_all_accounts_share_a_daily_limit(start):
+    client = start(allow_guests=True, all_accounts_questions_per_day=2)
+    codes = []
+    for _ in range(3):
+        sign_up(client)
+        codes.append(client.post("/ask", json={"question": "q"}).status_code)
+    assert codes == [500, 500, 429]  # 500 is the fake LLM, as above
+    client.post("/guest")
+    assert client.post("/ask", json={"question": "q"}).status_code == 500
 
 
 def test_old_guests_are_removed_and_nobody_can_sign_in_as_one(start, store):
