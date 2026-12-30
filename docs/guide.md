@@ -289,7 +289,8 @@ create an account.
    three values from `.env.hosted`. `render.yaml` has the other settings.
 4. **Open the site and create your account.**
 
-**Updates.** Render deploys each push to `main` once the GitHub checks have passed. If a change
+**Updates.** Render deploys each push to `main` once the GitHub checks have passed. Only a change to
+`render.yaml` is applied straight away, so run the tests yourself before you push one. If a change
 touches `04_import_role.sql` or `05_accounts.sql`, run the script in step 2 again before you push.
 It keeps accounts and data.
 
