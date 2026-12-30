@@ -1,0 +1,110 @@
+"""All Pydantic models: what the LLM must return, and what the API accepts and returns."""
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, StringConstraints, model_validator
+
+NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+UserText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class Option(BaseModel):
+    label: NonEmptyText = Field(description="Short button text, one to four words.")
+    meaning: NonEmptyText = Field(
+        description="One plain sentence saying exactly what this choice means."
+    )
+
+
+# --- LLM outputs. Fields are required but may be null, which Gemini handles best. ---
+
+
+class Analysis(BaseModel):
+    reasoning: NonEmptyText = Field(
+        description="One or two short plain English sentences. Shown to the user when the "
+        "status is unanswerable, so do not mention SQL, tables or columns."
+    )
+    status: Literal["clear", "ambiguous", "unanswerable"]
+    clarifying_question: str | None = Field(
+        description="One short question when the status is ambiguous, otherwise null."
+    )
+    options: list[Option] = Field(
+        description="Two to four options when the status is ambiguous, otherwise empty."
+    )
+
+    @model_validator(mode="after")
+    def ambiguous_needs_a_question_and_options(self) -> "Analysis":
+        if self.status == "ambiguous":
+            if not (self.clarifying_question or "").strip():
+                raise ValueError("an ambiguous question needs a clarifying question")
+            if not 2 <= len(self.options) <= 4:
+                raise ValueError("an ambiguous question needs two to four options")
+        return self
+
+
+class SQLDraft(BaseModel):
+    sql: NonEmptyText = Field(description="One PostgreSQL SELECT statement, without markdown.")
+    assumptions: list[NonEmptyText] = Field(
+        description="Choices made that the user did not state, in plain English. Often empty."
+    )
+
+
+class AnswerText(BaseModel):
+    answer: NonEmptyText = Field(description="One to three plain English sentences.")
+
+
+# --- API ---
+
+
+class Clarification(BaseModel):
+    question: UserText
+    answer: UserText
+
+
+class AskRequest(BaseModel):
+    question: UserText
+    clarifications: list[Clarification] = Field(default=[], max_length=10)
+
+
+class Answered(BaseModel):
+    status: Literal["answered"] = "answered"
+    answer: str
+    sql: str
+    assumptions: list[str]
+    columns: list[str]
+    rows: list[list[Any]]
+    truncated: bool = Field(description="True when only the first rows are included.")
+
+
+class NeedsClarification(BaseModel):
+    status: Literal["needs_clarification"] = "needs_clarification"
+    question: str
+    options: list[Option]
+
+
+class Unanswerable(BaseModel):
+    status: Literal["unanswerable"] = "unanswerable"
+    message: str
+
+
+class Blocked(BaseModel):
+    status: Literal["blocked"] = "blocked"
+    reason: str
+
+
+class Failed(BaseModel):
+    status: Literal["failed"] = "failed"
+    message: str
+
+
+AskResponse = Annotated[
+    Answered | NeedsClarification | Unanswerable | Blocked | Failed,
+    Field(discriminator="status"),
+]
+
+
+class ErrorResponse(BaseModel):
+    detail: str
+
+
+class Health(BaseModel):
+    status: Literal["ok"] = "ok"
