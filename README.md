@@ -4,6 +4,9 @@ Ask questions about your data in plain English, by typing or speaking. The assis
 question is unclear, writes the SQL, checks it, runs it read-only, and answers with a sentence, a
 chart and the SQL behind it.
 
+**[Try the live demo](https://text-to-sql-assistant-ryij.onrender.com)**: choose **Try the demo**, no account needed. It runs on
+free hosting, so the first visit can take about a minute to load.
+
 ![A question answered with a line chart](docs/images/chart-line.png)
 
 ## Results
