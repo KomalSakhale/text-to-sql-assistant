@@ -96,8 +96,18 @@ def test_different_intents_have_different_answers(database):
         assert all(a != b for a, b in combinations(names, 2)), f"{text}: {names}"
 
 
-def test_a_small_limit_covers_both_groups():
-    assert {case.group for case in load_cases(2)} == {"ambiguous", "clear"}
+def test_a_small_limit_covers_every_group():
+    assert {case.group for case in load_cases(3)} == {"ambiguous", "clear", "follow_up"}
+
+
+def test_follow_ups_have_an_earlier_question_with_working_sql(database):
+    follow_ups = [case for case in CASES if case.group == "follow_up"]
+    assert len(follow_ups) >= 5
+    for case in follow_ups:
+        assert case.history
+        for turn in case.history:
+            assert database.run_query(validate(turn.sql, TABLES)).rows
+    assert all(not case.history for case in CASES if case.group != "follow_up")
 
 
 # --- Both runs ---
@@ -181,6 +191,7 @@ def test_summary_counts(database):
     assert {group: tuple(s[key] for key in keys) for group, s in summary.items()} == {
         "ambiguous": (2, 1, 2, 1, 1, 0),
         "clear": (2, 2, 1, 1, 0, 1),
+        "follow_up": (0, 0, 0, 0, 0, 0),
         "all": (4, 3, 3, 2, 1, 1),
     }
     assert "2/2 (100%)" in format_summary(summary)
@@ -208,6 +219,16 @@ def test_report_file_has_both_queries(monkeypatch, tmp_path, capsys):
     assert "unit_price" in case["without_clarification"]["sql"]
     assert "unit_price" not in case["with_clarification"]["sql"]
     assert "Fixed" in capsys.readouterr().out
+
+
+def test_a_case_is_tried_again_after_an_outage(database, monkeypatch):
+    monkeypatch.setattr(run_eval, "RETRY_WAIT_SECONDS", 0)
+    replies = [draft(REFUNDED), clear(), draft(REFUNDED)]
+    llm = FakeLLM(replies[0], outage(), *replies)
+    pipeline = Pipeline(llm, database, TABLES)
+    [result] = evaluate(pipeline, database, [CLEAR], retries=1)
+    assert result.with_.correct
+    assert llm.replies == []
 
 
 def test_an_outage_stops_the_run_without_a_score(monkeypatch, tmp_path, capsys):

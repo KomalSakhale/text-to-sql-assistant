@@ -9,11 +9,13 @@ second one may ask a question first, which a simulated user answers with the fix
 import argparse
 import json
 import sys
+import time
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from itertools import chain, zip_longest
 from pathlib import Path
+from statistics import median
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -23,11 +25,14 @@ from app.database import Database, DatabaseUnavailable, QueryTimeout
 from app.llm import LLMError
 from app.main import create_database, create_llm
 from app.pipeline import MAX_CLARIFICATION_ROUNDS, Pipeline
-from app.schemas import Clarification
+from app.schemas import Clarification, Turn
 from evals.compare import Rows, same_answer
 
 DATASET = Path(__file__).parent / "dataset.json"
 RESULTS = Path(__file__).parent / "results"
+
+GROUPS = ("ambiguous", "clear", "follow_up")
+RETRY_WAIT_SECONDS = 20
 
 # The reply when the assistant asks about a question that was already clear.
 NOTHING_TO_ADD = "I meant the question exactly as I wrote it."
@@ -37,7 +42,8 @@ class Case(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    group: Literal["ambiguous", "clear"]
+    group: Literal["ambiguous", "clear", "follow_up"]
+    history: list[Turn] = []
     question: str
     intent: str | None
     ordered: bool
@@ -60,6 +66,8 @@ class CaseResult:
     without: Attempt
     with_: Attempt
     dialogue: list[Clarification]
+    # How long the analysis and the SQL took in the second run, without the final wording.
+    seconds: float = 0
 
     @property
     def asked(self) -> bool:
@@ -69,7 +77,7 @@ class CaseResult:
 def load_cases(limit: int | None = None) -> list[Case]:
     cases = TypeAdapter(list[Case]).validate_json(DATASET.read_bytes())
     # Alternate the groups, so that a small --limit still covers both.
-    groups = [[c for c in cases if c.group == g] for g in ("ambiguous", "clear")]
+    groups = [[c for c in cases if c.group == g] for g in GROUPS]
     mixed = [case for case in chain.from_iterable(zip_longest(*groups)) if case]
     return mixed[:limit]
 
@@ -83,7 +91,9 @@ def write_and_score(
     must_assume: bool = False,
 ) -> Attempt:
     try:
-        run = pipeline.run(case.question, clarifications, must_assume=must_assume)
+        run = pipeline.run(
+            case.question, clarifications, must_assume=must_assume, history=case.history
+        )
     except QueryTimeout:
         return Attempt(correct=False, sql="", rows=[], problem="The query timed out.")
     if run.result is None:
@@ -102,7 +112,7 @@ def run_with(
 ) -> tuple[Attempt, list[Clarification]]:
     dialogue: list[Clarification] = []
     while True:
-        analysis = pipeline.analyse(case.question, dialogue)
+        analysis = pipeline.analyse(case.question, dialogue, history=case.history)
         if analysis.status == "unanswerable":
             problem = f"Called unanswerable: {analysis.reasoning}"
             return Attempt(correct=False, sql="", rows=[], problem=problem), dialogue
@@ -118,22 +128,43 @@ def run_with(
     return attempt, dialogue
 
 
+def run_case(
+    pipeline: Pipeline, database: Database, case: Case, repeat: int, retries: int
+) -> CaseResult:
+    """Outages say nothing about accuracy, so the whole case is tried again, never scored."""
+    reference = database.run_query(case.reference_sql).rows
+    while True:
+        try:
+            without = run_without(pipeline, case, reference)
+            started = time.monotonic()
+            with_, dialogue = run_with(pipeline, case, reference)
+            seconds = round(time.monotonic() - started, 1)
+            return CaseResult(case, repeat, reference, without, with_, dialogue, seconds)
+        except LLMError:
+            if retries == 0:
+                raise
+            retries -= 1
+            print(f"{case.id}: Gemini is not available. Trying again shortly.", flush=True)
+            time.sleep(RETRY_WAIT_SECONDS)
+
+
 def evaluate(
-    pipeline: Pipeline, database: Database, cases: Sequence[Case], repeats: int = 1
+    pipeline: Pipeline,
+    database: Database,
+    cases: Sequence[Case],
+    repeats: int = 1,
+    retries: int = 0,
 ) -> list[CaseResult]:
-    """LLM and database outages are not caught, because they say nothing about accuracy."""
     results = []
     for repeat in range(1, repeats + 1):
         for case in cases:
-            reference = database.run_query(case.reference_sql).rows
-            without = run_without(pipeline, case, reference)
-            with_, dialogue = run_with(pipeline, case, reference)
-            results.append(CaseResult(case, repeat, reference, without, with_, dialogue))
-            marks = ["ok" if a.correct else "WRONG" for a in (without, with_)]
-            asked = f"asked {len(dialogue)}x" if dialogue else "did not ask"
+            result = run_case(pipeline, database, case, repeat, retries)
+            results.append(result)
+            marks = ["ok" if a.correct else "WRONG" for a in (result.without, result.with_)]
+            asked = f"asked {len(result.dialogue)}x" if result.asked else "did not ask"
             print(
                 f"[{len(results)}/{len(cases) * repeats}] {case.id}: "
-                f"without {marks[0]}, with {marks[1]}, {asked}",
+                f"without {marks[0]}, with {marks[1]}, {asked}, {result.seconds:.0f} s",
                 flush=True,
             )
     return results
@@ -141,7 +172,7 @@ def evaluate(
 
 def summarise(results: Sequence[CaseResult]) -> dict[str, dict[str, int]]:
     summary = {}
-    for group in ("ambiguous", "clear", "all"):
+    for group in (*GROUPS, "all"):
         chosen = [r for r in results if group in (r.case.group, "all")]
         summary[group] = {
             "answers": len(chosen),
@@ -177,7 +208,7 @@ def format_summary(summary: dict[str, dict[str, int]]) -> str:
     lines += [
         "",
         "Without and With: correct answers without and with the clarification layer.",
-        "Asked: for clear questions, lower is better. Those questions needed no asking.",
+        "Asked: for clear and follow-up questions, lower is better. None needed asking.",
         "Fixed and Broken: answers that clarification turned right, and turned wrong.",
         "Bias: clarification receives the user's intent, so it should win on ambiguous questions.",
     ]
@@ -192,6 +223,7 @@ def save(results: Sequence[CaseResult], summary: dict, model: str, thinking_leve
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "model": model,
         "thinking_level": thinking_level,
+        "median_seconds": median(r.seconds for r in results),
         "summary": summary,
         "cases": [
             {
@@ -201,6 +233,7 @@ def save(results: Sequence[CaseResult], summary: dict, model: str, thinking_leve
                 "without_clarification": attempt(r.without),
                 "with_clarification": attempt(r.with_),
                 "asked": r.asked,
+                "seconds": r.seconds,
                 "dialogue": [c.model_dump() for c in r.dialogue],
             }
             for r in results
@@ -223,6 +256,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Evaluate the clarification layer.")
     parser.add_argument("--limit", type=positive, help="run only the first N cases")
     parser.add_argument("--repeats", type=positive, default=1, help="run every case N times")
+    parser.add_argument(
+        "--retries",
+        type=int,
+        default=0,
+        help="when Gemini is not available, wait and try a case again up to N times",
+    )
     options = parser.parse_args(arguments)
 
     cases = load_cases(options.limit)
@@ -233,10 +272,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
     settings = get_settings()
     database = create_database(settings)
-    pipeline = Pipeline(create_llm(settings), database, settings.allowed_tables)
+    # No backup model, so that the score belongs to one model.
+    llm = create_llm(settings.model_copy(update={"gemini_backup_model": ""}))
+    pipeline = Pipeline(llm, database, settings.allowed_tables)
     try:
         with database:
-            results = evaluate(pipeline, database, cases, options.repeats)
+            results = evaluate(pipeline, database, cases, options.repeats, options.retries)
     except (LLMError, DatabaseUnavailable) as error:
         cause = "Gemini" if isinstance(error, LLMError) else "The database"
         print(f"\nStopped: {cause} is not available ({error}). Nothing was scored or saved.")
@@ -244,7 +285,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
 
     summary = summarise(results)
     path = save(results, summary, settings.gemini_model, settings.gemini_thinking_level)
-    print(f"\n{format_summary(summary)}\n\nEvery question, SQL query and result: {path}")
+    seconds = median(r.seconds for r in results)
+    print(f"\n{format_summary(summary)}\n\nMedian time: {seconds:.1f} s for analysis and SQL.")
+    print(f"\nEvery question, SQL query and result: {path}")
     return 0
 
 
