@@ -8,7 +8,29 @@ chart and the SQL behind it.
 
 ## Results
 
-@@RESULTS@@
+**28 of 30 test questions answered correctly (93%), against 22 of 30 (73%) when it is not allowed to
+ask questions.**
+
+| Questions | Without asking | With asking | How often it asked |
+|---|---|---|---|
+| Unclear, such as "Who is our top customer?" | 4 of 12 (33%) | **10 of 12 (83%)** | 12 of 12 |
+| Clear | 10 of 10 | **10 of 10** | 0 of 10 |
+| Follow-ups, such as "And in 2025?" | 8 of 8 | **8 of 8** | 0 of 8 |
+| **All** | 22 of 30 (73%) | **28 of 30 (93%)** | 12 of 30 |
+
+Asking fixed 6 answers and broke none. Working out the SQL took 4.4 seconds in the middle (median)
+case, including the check for unclear questions.
+
+- **How it is scored:** the returned rows are compared with those of a hand-written reference query.
+  An almost right number counts as wrong.
+- **The two misses** are the same mistake. For "What is our worst product?" the SQL found the right
+  product, but a `LEFT JOIN` let cancelled and refunded orders into the total.
+- **What to keep in mind:** this is one run of 30 questions on the demo data with
+  `gemini-3.1-flash-lite`. When it asks, it is told what the user meant, so it should win on unclear
+  questions. The useful part is by how much, and that it never asked without need.
+
+Every question, query and result is in [evals/report.json](evals/report.json), and the
+[guide](docs/guide.md#evaluation) explains how to repeat it.
 
 ## What it does
 
@@ -57,7 +79,7 @@ A refused or failing query is repaired once. If it fails again, the assistant sa
   [app/pipeline.py](app/pipeline.py).
 
 **Built with** Python, FastAPI, PostgreSQL 16, Google Gemini, sqlglot, Pydantic and plain
-JavaScript. @@TESTS@@ automated tests run against a real PostgreSQL.
+JavaScript. 408 automated tests run against a real PostgreSQL.
 
 ## Try it
 

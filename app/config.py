@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     gemini_api_key: SecretStr = SecretStr("")
-    gemini_model: str = "gemini-helium"
+    gemini_model: str = "gemini-3.1-flash-lite"
     gemini_backup_model: str = ""
     gemini_thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"] = "medium"
     gemini_timeout_seconds: float = Field(default=15, gt=0)

@@ -271,10 +271,10 @@ that, you would need to select the relevant tables first.
 
 ## Settings
 
-Every setting is in `.env.example`. The model is `gemini-helium`, which Google listed as its
-stable default general-purpose model in December 2026, when `gemini-3.8-flash` was already
-described as previous-generation. Change `GEMINI_MODEL` to use another one, and run the
-evaluation again when you do.
+Every setting is in `.env.example`. The model is `gemini-3.1-flash-lite`, because it answered
+quickly and reliably when the evaluation was run in December 2026. Change `GEMINI_MODEL` to use
+another one, and run the evaluation again when you do. `GEMINI_BACKUP_MODEL` answers when the
+first one fails.
 
 The demo orders run from January 2025 to December 2026, so "last month" finds nothing once
 that period has passed.
