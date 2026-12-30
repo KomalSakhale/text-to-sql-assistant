@@ -67,6 +67,8 @@ For MySQL, SQL Server, Google Sheets and others, export the tables as CSV first.
 - **Unclear choices are shown under "Please check".** For example, 01/02/2026 is read as day
   first unless another date in the column rules that out.
 - **It is a copy.** If your file changes, import it again.
+- **To delete a dataset**, use the bin beside it on the left. The demo data has no bin, because it
+  is built in.
 - **"Tell the assistant about this data"** in View data is the best way to get better answers.
   Say what a column means, its unit, or how you calculate a figure.
 - The limits are 50 MB per import and 200,000 rows per table. Change them in `.env`.
@@ -80,10 +82,17 @@ an existing one with:
 docker compose exec db psql -U postgres -d shop -f /docker-entrypoint-initdb.d/04_import_role.sql
 ```
 
+## Speak instead of typing
+
+Click the microphone beside the question box and speak. Check the words, then press **Send**.
+You can answer a clarifying question the same way. It uses the speech recognition of the
+browser, so it needs Chrome or Edge, and the browser may send the sound to its own speech
+service. This app never receives the sound.
+
 ## How it works
 
 ```
-question -> analysis -> ambiguous?  ask one question with 2 to 4 options, and stop
+question -> analysis -> ambiguous or very broad?  ask one question with 2 to 4 options, and stop
                      -> unanswerable?  say so
                      -> clear -> write SQL -> validate -> run read-only -> explain the rows
                                      ^            |            |
@@ -92,7 +101,8 @@ question -> analysis -> ambiguous?  ask one question with 2 to 4 options, and st
 
 The server keeps nothing between requests. The page sends the original question again with
 each clarification added. After two rounds the assistant stops asking, picks a sensible
-meaning, and says what it assumed.
+meaning, and says what it assumed. A broad question such as "Tell me about sales" is first asked
+which area it is about. A question that is already clear is answered without asking.
 
 ### Example: why it asks
 

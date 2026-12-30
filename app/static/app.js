@@ -2,6 +2,7 @@
 
 import { currentDataset, refresh, startData } from "/static/data.js";
 import { element, resultTable } from "/static/dom.js";
+import { startVoice } from "/static/voice.js";
 
 const REQUEST_TIMEOUT_MS = 180_000;
 const SLOW_AFTER_MS = 12_000;
@@ -28,6 +29,12 @@ const page = {
   label: document.getElementById("input-label"),
   send: document.getElementById("send"),
 };
+
+const stopVoice = startVoice({
+  button: document.getElementById("mic"),
+  input: page.input,
+  status: document.getElementById("voice-status"),
+});
 
 // The clarification being answered: { question, clarifications, asked, close }, or null.
 let pending = null;
@@ -57,7 +64,9 @@ function setPending(next) {
   pending = next;
   page.replying.hidden = !next;
   page.label.textContent = next ? "Your answer" : "Your question";
-  page.input.placeholder = next ? "Choose an option above, or type your answer" : "Ask a question";
+  page.input.placeholder = next
+    ? "Choose an option above, or type or speak your answer"
+    : "Type or speak your question";
 }
 
 function setRunning(controller) {
@@ -259,6 +268,7 @@ function focusAfterClick() {
 
 page.form.addEventListener("submit", (event) => {
   event.preventDefault();
+  stopVoice();
   if (submit(page.input.value)) page.input.value = "";
 });
 
@@ -281,6 +291,7 @@ document.getElementById("ask-something-else").addEventListener("click", () => {
 });
 
 function clearChat() {
+  stopVoice();
   running?.abort("new chat");
   setRunning(null);
   setPending(null);

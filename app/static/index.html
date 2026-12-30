@@ -41,8 +41,7 @@
               <h2>Hello, I am your <em>Text to SQL Query AI Assistant</em></h2>
               <p>
                 Ask about your data in plain English. I write the SQL, run it safely and explain
-                the answer. If your question could mean more than one thing, I check with you
-                first.
+                the answer. If your question is unclear or very broad, I ask what you want first.
               </p>
             </div>
             <ol class="steps" aria-label="An example of how I work">
@@ -74,15 +73,23 @@
           <span>You are answering the question above.</span>
           <button type="button" id="ask-something-else" class="link">Ask something else</button>
         </div>
+        <p id="voice-status" role="status" hidden></p>
         <form id="form">
           <label for="input" class="visually-hidden" id="input-label">Your question</label>
           <textarea id="input" rows="1" maxlength="1000" autocomplete="off"
-            placeholder="Ask a question" aria-describedby="hint"></textarea>
+            placeholder="Type or speak your question" aria-describedby="hint"></textarea>
+          <button type="button" id="mic" aria-pressed="false" aria-label="Speak instead of typing" title="Speak instead of typing">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3"/>
+              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/>
+            </svg>
+          </button>
           <button type="submit" id="send" class="primary">Send</button>
         </form>
         <p id="hint">
           Each new question is separate. I do not remember earlier questions, and chats are not
-          saved. AI can make mistakes, so check important figures.
+          saved. AI can make mistakes, so check important figures. If you use the
+          microphone, your browser may send the sound to its own speech service, such as Google.
         </p>
       </footer>
     </div>
@@ -153,6 +160,21 @@
         </div>
       </form>
       <button type="button" id="delete-data" class="danger">Delete this data</button>
+    </dialog>
+
+    <dialog id="delete-dialog" aria-labelledby="delete-title">
+      <form id="delete-form">
+        <h2 id="delete-title">Delete “<span id="delete-name"></span>”?</h2>
+        <p>
+          This removes the copy in this app and cannot be undone. Your original file or database
+          is not touched.
+        </p>
+        <p class="error" role="alert" hidden></p>
+        <div class="row">
+          <button type="button" data-close>Keep it</button>
+          <button type="submit" class="danger">Delete</button>
+        </div>
+      </form>
     </dialog>
   </body>
 </html>

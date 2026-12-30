@@ -83,10 +83,18 @@ function select(dataset) {
         select(item);
         showSidebar(false);
       });
-      return element("li", {}, button);
+      return element("li", {}, button, ...(item.built_in ? [] : [deleteButton(item)]));
     }),
   );
   if (changed) onChange(dataset);
+}
+
+function deleteButton(dataset) {
+  const icon = element("img", { src: "/static/bin.svg", alt: "", width: 20, height: 20 });
+  const button = element("button", { type: "button", className: "delete", title: "Delete" }, icon);
+  button.setAttribute("aria-label", `Delete ${dataset.name}`);
+  button.addEventListener("click", () => confirmDelete(dataset));
+  return button;
 }
 
 function showSidebar(open) {
@@ -131,7 +139,9 @@ labelTheme();
 // --- Windows ---
 
 for (const dialog of document.querySelectorAll("dialog")) {
-  dialog.querySelector("[data-close]").addEventListener("click", () => dialog.close());
+  for (const button of dialog.querySelectorAll("[data-close]")) {
+    button.addEventListener("click", () => dialog.close());
+  }
   // A click on the dialog element itself is a click outside its content.
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) dialog.close();
@@ -262,7 +272,6 @@ function showData(dataset) {
   byId("rules-status").textContent = "";
   byId("rules-form").hidden = dataset.built_in;
   byId("delete-data").hidden = dataset.built_in;
-  resetDelete();
   viewDialog.showModal();
   showTable();
 }
@@ -303,24 +312,35 @@ byId("rules-form").addEventListener("submit", async (event) => {
   }
 });
 
-// Deleting takes two clicks, because it cannot be undone.
-const deleteButton = byId("delete-data");
-function resetDelete() {
-  deleteButton.dataset.sure = "";
-  deleteButton.textContent = "Delete this data";
+// --- Deleting data ---
+
+const deleteDialog = byId("delete-dialog");
+const deleteForm = byId("delete-form");
+let unwanted = null;
+
+function confirmDelete(dataset) {
+  unwanted = dataset;
+  byId("delete-name").textContent = dataset.name;
+  showProblem(deleteForm, "");
+  deleteDialog.showModal();
 }
-deleteButton.addEventListener("click", async () => {
-  if (!deleteButton.dataset.sure) {
-    deleteButton.dataset.sure = "yes";
-    deleteButton.textContent = "Click again to delete. This cannot be undone.";
-    return;
-  }
+
+byId("delete-data").addEventListener("click", () => confirmDelete(viewed));
+
+deleteForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = deleteForm.querySelector("[type=submit]");
+  button.disabled = true;
   try {
-    await send(`/datasets/${viewed.id}`, { method: "DELETE" });
+    await send(`/datasets/${unwanted.id}`, { method: "DELETE" });
+    deleteDialog.close();
     viewDialog.close();
     await refresh();
+    // The button that opened this window is gone, so the focus needs a new place.
+    document.querySelector("#datasets [aria-current=true]")?.focus();
   } catch (error) {
-    deleteButton.textContent = error.message;
-    deleteButton.dataset.sure = "";
+    showProblem(deleteForm, error.message);
+  } finally {
+    button.disabled = false;
   }
 });

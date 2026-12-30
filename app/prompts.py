@@ -41,8 +41,8 @@ Choose one status:
 - clear: the question has one sensible meaning, given the schema, the business rules and any
   earlier clarifications.
 - ambiguous: the question has two or more sensible meanings that need different SQL and could
-  give a different answer.
-- unanswerable: the database does not hold the data, or the request is not a read-only
+  give a different answer, or it is too broad to say what the answer should be about.
+- unanswerable: the database does not hold the data at all, or the request is not a read-only
   question, such as a request to change or delete data or to chat.
 
 Rules for ambiguous:
@@ -53,6 +53,14 @@ Rules for ambiguous:
 - Do not ask about the time period, rounding, sorting, formatting or the number of rows.
 - Ask about the most important ambiguity only, in one short question a non-technical person
   understands.
+
+Broad questions are ambiguous too. A question is broad when it names a subject, or no subject,
+but not what to find out, such as "Tell me about the agents", "Analyse my data" or one word.
+- Ask which area the answer should be about, such as "Which area do you want to know about?"
+- Offer the most useful areas this schema can answer. Each meaning must say exactly what will
+  be worked out, so that choosing it makes the question clear.
+- A question that says what to count, add up, compare, rank or list is not broad. Answer it
+  without asking about the area.
 
 Example from a different business: "Who is our busiest support agent?" is ambiguous. Ask
 "How should I measure busiest?" with options such as "Tickets closed" and "Hours worked".

@@ -271,6 +271,30 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+#datasets li {
+  position: relative;
+}
+
+/* Room for the delete button, which sits on top of the row. */
+#datasets li:has(.delete) button:first-child {
+  padding-right: 3rem;
+}
+
+#datasets .delete {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  place-items: center;
+  width: 2.5rem;
+  padding: 0;
+  opacity: 0.75;
+}
+
+#datasets .delete:is(:hover, :focus-visible) {
+  background: #8c2a22;
+  opacity: 1;
+}
+
 #datasets button:hover {
   background: var(--side-active);
 }
@@ -705,6 +729,45 @@ footer {
   field-sizing: content;
 }
 
+#mic {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  padding: 0;
+  color: var(--accent);
+}
+
+#mic svg {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#mic[aria-pressed="true"] {
+  border-color: var(--highlight);
+  background: var(--highlight);
+  color: #10312d;
+  animation: listening 1.4s ease-out infinite;
+}
+
+@keyframes listening {
+  from {
+    box-shadow: 0 0 0 0 rgb(242 184 75 / 60%);
+  }
+
+  to {
+    box-shadow: 0 0 0 0.7rem rgb(242 184 75 / 0%);
+  }
+}
+
+#voice-status {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+}
+
 #hint {
   margin: 0.5rem 0 0;
   color: var(--muted);
@@ -748,6 +811,19 @@ dialog ul {
 
 dialog .note {
   margin-top: 0;
+}
+
+#delete-dialog {
+  width: min(28rem, calc(100vw - 1.5rem));
+}
+
+#delete-form {
+  margin-top: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+#delete-form p {
+  margin: 0;
 }
 
 .dialog-head {
@@ -927,5 +1003,9 @@ dialog .note {
 @media (prefers-reduced-motion: reduce) {
   #sidebar {
     transition: none;
+  }
+
+  #mic[aria-pressed="true"] {
+    animation: none;
   }
 }
