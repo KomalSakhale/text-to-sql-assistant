@@ -256,7 +256,7 @@ This puts a public demo on two free services: [Neon](https://neon.com) keeps the
 [Render](https://render.com) runs the app. Visitors choose **Try the demo** and need no account.
 They can ask about the demo shop and the data you share, and cannot add or change anything.
 
-1. **Create a Neon project** with PostgreSQL 16 in Singapore. Choose **Connect** and copy the
+1. **Create a Neon project** with PostgreSQL 16 or 18 in Singapore. Choose **Connect** and copy the
    connection string into `.env` as `HOSTED_ADMIN_URL=...`.
 2. **Prepare the database.** This creates the demo data and the two roles, and writes three
    values to `.env.hosted`.
