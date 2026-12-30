@@ -42,7 +42,11 @@ const asJson = (method, body) => ({
 export async function refresh(wantedId = current?.id) {
   try {
     const reply = await send("/datasets");
-    datasets = reply.datasets;
+    const own = reply.datasets.filter((dataset) => !dataset.built_in);
+    // The demo data can be removed from the list, but it returns when there is nothing else.
+    const hideDemo = own.length > 0 && localStorage.getItem("hide-demo") === "yes";
+    datasets = hideDemo ? own : reply.datasets;
+    byId("show-demo").hidden = !hideDemo;
     byId("add-data").disabled = !reply.can_import;
     byId("add-data").title = reply.can_import ? "" : "Importing is not set up. See the README.";
     select(datasets.find((dataset) => dataset.id === wantedId) ?? datasets[0]);
@@ -83,7 +87,7 @@ function select(dataset) {
         select(item);
         showSidebar(false);
       });
-      return element("li", {}, button, ...(item.built_in ? [] : [deleteButton(item)]));
+      return element("li", {}, button, ...(datasets.length > 1 || !item.built_in ? [deleteButton(item)] : []));
     }),
   );
   if (changed) onChange(dataset);
@@ -314,6 +318,12 @@ byId("rules-form").addEventListener("submit", async (event) => {
 
 // --- Deleting data ---
 
+byId("show-demo").addEventListener("click", async () => {
+  localStorage.removeItem("hide-demo");
+  await refresh();
+  document.querySelector("#datasets [aria-current=true]")?.focus();
+});
+
 const deleteDialog = byId("delete-dialog");
 const deleteForm = byId("delete-form");
 let unwanted = null;
@@ -321,6 +331,9 @@ let unwanted = null;
 function confirmDelete(dataset) {
   unwanted = dataset;
   byId("delete-name").textContent = dataset.name;
+  byId("delete-effect").textContent = dataset.built_in
+    ? "This removes the practice data from your list. You can bring it back at any time."
+    : "This removes the copy in this app and cannot be undone. Your original file or database is not touched.";
   showProblem(deleteForm, "");
   deleteDialog.showModal();
 }
@@ -332,7 +345,8 @@ deleteForm.addEventListener("submit", async (event) => {
   const button = deleteForm.querySelector("[type=submit]");
   button.disabled = true;
   try {
-    await send(`/datasets/${unwanted.id}`, { method: "DELETE" });
+    if (unwanted.built_in) localStorage.setItem("hide-demo", "yes");
+    else await send(`/datasets/${unwanted.id}`, { method: "DELETE" });
     deleteDialog.close();
     viewDialog.close();
     await refresh();

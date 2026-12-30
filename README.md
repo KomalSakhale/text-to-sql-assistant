@@ -67,8 +67,9 @@ For MySQL, SQL Server, Google Sheets and others, export the tables as CSV first.
 - **Unclear choices are shown under "Please check".** For example, 01/02/2026 is read as day
   first unless another date in the column rules that out.
 - **It is a copy.** If your file changes, import it again.
-- **To delete a dataset**, use the bin beside it on the left. The demo data has no bin, because it
-  is built in.
+- **To delete a dataset**, use the bin beside it on the left. Deleting the demo
+  data only hides it in your browser, and **Show Demo shop again** brings it back. It also returns
+  when you have no other data.
 - **"Tell the assistant about this data"** in View data is the best way to get better answers.
   Say what a column means, its unit, or how you calculate a figure.
 - The limits are 50 MB per import and 200,000 rows per table. Change them in `.env`.

@@ -19,6 +19,7 @@
       <button type="button" id="add-data" class="primary">+ Add data</button>
       <h2 id="datasets-title">Your data</h2>
       <ul id="datasets" aria-labelledby="datasets-title"></ul>
+      <button type="button" id="show-demo" class="side-button" hidden>Show Demo shop again</button>
       <button type="button" id="theme" class="side-button">Dark theme</button>
     </aside>
     <div id="backdrop" hidden></div>
@@ -165,10 +166,7 @@
     <dialog id="delete-dialog" aria-labelledby="delete-title">
       <form id="delete-form">
         <h2 id="delete-title">Delete “<span id="delete-name"></span>”?</h2>
-        <p>
-          This removes the copy in this app and cannot be undone. Your original file or database
-          is not touched.
-        </p>
+        <p id="delete-effect"></p>
         <p class="error" role="alert" hidden></p>
         <div class="row">
           <button type="button" data-close>Keep it</button>
