@@ -7,16 +7,19 @@ from pathlib import Path, PurePath
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
+from app import sandbox
 from app.accounts import SESSION_DAYS, Accounts, User
 from app.config import Settings, get_settings
 from app.database import Database, DatabaseUnavailable, QueryTimeout
 from app.datasets import DatasetStore
-from app.importers import ImportProblem, RawTable, read_file, read_postgres
+from app.guard import BodyLimit, client_address
+from app.importers import ImportProblem
 from app.limits import Limiter, TooMany
 from app.llm import LLM, GeminiLLM, LLMError, LLMWithBackup
 from app.pipeline import Pipeline, Source
@@ -34,9 +37,13 @@ from app.schemas import (
     DatasetTable,
     ErrorResponse,
     Health,
+    PasswordChange,
+    PasswordCheck,
+    PasswordReset,
     PostgresImport,
     Preview,
     PrivateColumns,
+    RecoveryCode,
     SessionInfo,
 )
 from app.storage import Storage
@@ -122,7 +129,14 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         max_database_mb=settings.max_database_mb,
     )
     wrong_passwords = Limiter(10, 900, "Too many tries. Please wait 15 minutes.")
+    # For each address, so that nobody can try one password on many names.
+    all_sign_ins = Limiter(60, 900, "Too many tries. Please wait 15 minutes.")
     sign_ups = Limiter(20, 3600, "Too many new accounts. Please try again later.")
+    address_questions = Limiter(
+        settings.questions_per_hour_per_address,
+        3600,
+        "Your network has asked a lot of questions in the last hour. Please try again later.",
+    )
     questions = Limiter(
         settings.questions_per_hour,
         3600,
@@ -146,7 +160,11 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         24 * 3600,
         "This demo has had a lot of visitors today. Please try again tomorrow.",
     )
-    guest_visits = Limiter(100, 3600, "The demo is very busy. Please try again later.")
+    guest_visits = Limiter(30, 3600, "The demo is very busy. Please try again later.")
+    all_guest_visits = Limiter(300, 3600, "The demo is very busy. Please try again later.")
+
+    def address(request: Request) -> str:
+        return client_address(request, settings.client_address_header)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -158,7 +176,10 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         description="Ask a PostgreSQL database questions in plain English. "
         "Sign in on the page or with POST /session first.",
         lifespan=lifespan,
+        docs_url="/docs" if settings.api_docs else None,
+        redoc_url=None,
     )
+    app.add_middleware(BodyLimit, max_upload_bytes=max_bytes + 100_000)
 
     def handle_outage(request: Request, error: Exception) -> JSONResponse:
         status, message = next(reply for kind, reply in OUTAGES.items() if isinstance(error, kind))
@@ -180,6 +201,23 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
     @app.exception_handler(TooMany)
     def handle_too_many(_: Request, error: TooMany) -> JSONResponse:
         return JSONResponse({"detail": str(error)}, status_code=429)
+
+    @app.exception_handler(RequestValidationError)
+    def handle_invalid(_: Request, error: RequestValidationError) -> JSONResponse:
+        # FastAPI would also send back what was typed, which can be a password.
+        found = [{"loc": item["loc"], "msg": item["msg"]} for item in error.errors()]
+        return JSONResponse({"detail": found}, status_code=422)
+
+    @app.middleware("http")
+    async def add_headers(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        page = request.url.path == "/" or request.url.path.startswith("/static/")
+        # The browser asks whether its copy of the page is still current, and keeps no data.
+        response.headers["Cache-Control"] = "no-cache" if page else "no-store"
+        if settings.secure_cookie:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
 
     @app.middleware("http")
     async def guard_changes(request: Request, call_next: RequestResponseEndpoint) -> Response:
@@ -218,9 +256,10 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             can_sign_up=accounts.can_sign_up(),
             can_be_guest=settings.allow_guests,
             can_share=settings.allow_sharing,
+            has_recovery_code=user.has_recovery_code if user else False,
         )
 
-    def signed_in(response: Response, user: User) -> SessionInfo:
+    def signed_in(response: Response, user: User, recovery_code: str | None = None) -> SessionInfo:
         response.set_cookie(
             SESSION_COOKIE,
             accounts.start_session(user),
@@ -229,7 +268,21 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             samesite="strict",
             secure=settings.secure_cookie,
         )
-        return session_info(user)
+        return session_info(user).model_copy(update={"recovery_code": recovery_code})
+
+    def count_try(request: Request, username: str) -> str:
+        """Counted before the check, so that many tries at once cannot slip through."""
+        all_sign_ins.count(address(request))
+        key = f"{address(request)} {username}"
+        wrong_passwords.count(key)
+        return key
+
+    def confirm_password(request: Request, user: User, password: str) -> None:
+        """For changes that must not be possible for someone who finds an open browser."""
+        key = count_try(request, user.username)
+        if accounts.check_password(user.username, password) is None:
+            raise HTTPException(403, "The current password is wrong.")
+        wrong_passwords.forget(key)
 
     @app.get("/session")
     def session(request: Request) -> SessionInfo:
@@ -238,9 +291,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
 
     @app.post("/session")
     def sign_in(request: Request, response: Response, credentials: Credentials) -> SessionInfo:
-        key = f"{request.client.host if request.client else ''} {credentials.username}"
-        # Counted before the check, so that many tries at once cannot slip through.
-        wrong_passwords.count(key)
+        key = count_try(request, credentials.username)
         user = accounts.check_password(
             credentials.username, credentials.password.get_secret_value()
         )
@@ -257,19 +308,45 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
 
     @app.post("/users", status_code=201)
     def sign_up(request: Request, response: Response, credentials: Credentials) -> SessionInfo:
-        sign_ups.count(request.client.host if request.client else "")
+        sign_ups.count(address(request))
         if not accounts.can_sign_up():
             raise HTTPException(403, "New accounts are switched off.")
-        user = accounts.create(credentials.username, credentials.password.get_secret_value())
-        if user is None:
+        created = accounts.create(credentials.username, credentials.password.get_secret_value())
+        if created is None:
             raise HTTPException(409, "That user name is taken. Please choose another one.")
-        return signed_in(response, user)
+        return signed_in(response, *created)
+
+    @app.post("/password-reset")
+    def reset_password(request: Request, response: Response, reset: PasswordReset) -> SessionInfo:
+        key = count_try(request, reset.username)
+        done = accounts.reset_password(
+            reset.username,
+            reset.recovery_code.get_secret_value(),
+            reset.password.get_secret_value(),
+        )
+        if done is None:
+            raise HTTPException(401, "The user name or recovery code is wrong.")
+        wrong_passwords.forget(key)
+        return signed_in(response, *done)
+
+    @app.put("/account/password", status_code=204)
+    def change_password(user: Owner, request: Request, change: PasswordChange) -> None:
+        confirm_password(request, user, change.current_password.get_secret_value())
+        accounts.change_password(
+            user, change.new_password.get_secret_value(), request.cookies[SESSION_COOKIE]
+        )
+
+    @app.post("/account/recovery-code")
+    def replace_recovery_code(user: Owner, request: Request, check: PasswordCheck) -> RecoveryCode:
+        confirm_password(request, user, check.current_password.get_secret_value())
+        return RecoveryCode(recovery_code=accounts.replace_recovery_code(user.username) or "")
 
     @app.post("/guest", status_code=201)
-    def start_guest_visit(response: Response) -> SessionInfo:
+    def start_guest_visit(request: Request, response: Response) -> SessionInfo:
         if not settings.allow_guests:
             raise HTTPException(403, "Please sign in.")
-        guest_visits.count("all")
+        guest_visits.count(address(request))
+        all_guest_visits.count("all")
         return signed_in(response, accounts.create_guest())
 
     def demo() -> Dataset:
@@ -310,7 +387,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             504: {"model": ErrorResponse, "description": "The query timed out"},
         },
     )
-    def ask(user: SignedIn, request: AskRequest) -> AskResponse:
+    def ask(user: SignedIn, request: AskRequest, visit: Request) -> AskResponse:
         source = None
         if request.dataset != DEMO_ID:
             dataset = find(user, request.dataset)
@@ -318,6 +395,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             if dataset.rules:
                 rules += f"\n\nThe owner of the data adds:\n{dataset.rules}"
             source = Source(dataset.id, [table.name for table in dataset.tables], rules)
+        address_questions.count(address(visit))
         if user.guest:
             guest_questions.count(user.id)
             all_guest_questions.count("all")
@@ -338,23 +416,22 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         files: Annotated[list[UploadFile], File()],
         name: Annotated[str, Form(max_length=80)] = "",
     ) -> Dataset:
-        tables: list[RawTable] = []
-        size = 0
-        for file in files[:MAX_FILES]:
-            content = file.file.read(max_bytes + 1)
-            size += len(content)
-            if size > max_bytes:
-                raise ImportProblem(f"Files can be up to {settings.import_max_mb} MB in total.")
-            tables += read_file(file.filename or "data", content, settings.import_max_rows)
         if len(files) > MAX_FILES:
             raise ImportProblem(f"Choose up to {MAX_FILES} files at a time.")
+        if sum(file.size or 0 for file in files) > max_bytes:
+            raise ImportProblem(f"Files can be up to {settings.import_max_mb} MB in total.")
+        contents = [(file.filename or "data", file.file.read()) for file in files]
+        tables = sandbox.read(
+            "files", contents, settings.import_max_rows, memory_mb=settings.import_memory_mb
+        )
         first = PurePath((files[0].filename or "data").replace("\\", "/"))
         source = first.name if len(files) == 1 else f"{len(files)} files"
         return store.add(user, name.strip() or first.stem[:80] or "My data", source[:120], tables)
 
     @app.post("/datasets/postgres", status_code=201, responses=IMPORT_ERRORS)
     def import_postgres(user: Owner, request: PostgresImport) -> Dataset:
-        tables = read_postgres(
+        tables = sandbox.read(
+            "postgres",
             request.host,
             request.port,
             request.database,
@@ -363,6 +440,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             request.db_schema,
             settings.import_max_rows,
             allow_private=settings.import_from_private_addresses,
+            memory_mb=settings.import_memory_mb,
         )
         source = f"PostgreSQL: {request.database}"
         return store.add(user, request.name.strip() or request.database[:80], source, tables)

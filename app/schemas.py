@@ -170,12 +170,38 @@ class Credentials(BaseModel):
     password: SecretStr = Field(min_length=10, max_length=200)
 
 
+NewPassword = Annotated[SecretStr, Field(min_length=10, max_length=200)]
+
+
+class PasswordReset(Credentials):
+    """The password is the new one."""
+
+    recovery_code: SecretStr = Field(min_length=1, max_length=100)
+
+
+class PasswordChange(BaseModel):
+    current_password: SecretStr = Field(max_length=200)
+    new_password: NewPassword
+
+
+class PasswordCheck(BaseModel):
+    current_password: SecretStr = Field(max_length=200)
+
+
+class RecoveryCode(BaseModel):
+    recovery_code: str = Field(description="Shown once. Only a hash of it is kept.")
+
+
 class SessionInfo(BaseModel):
     username: str | None = Field(description="Null when nobody is signed in.")
     guest: bool = False
     can_sign_up: bool
     can_be_guest: bool
     can_share: bool
+    has_recovery_code: bool = False
+    recovery_code: str | None = Field(
+        default=None, description="Shown once, after creating an account or a new password."
+    )
 
 
 class Preview(BaseModel):

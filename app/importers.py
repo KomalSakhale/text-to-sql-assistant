@@ -92,6 +92,20 @@ def read_file(filename: str, content: bytes, max_rows: int) -> list[RawTable]:
     return tables
 
 
+def read_files(files: list[tuple[str, bytes]], max_rows: int) -> list[RawTable]:
+    tables = [table for name, content in files for table in read_file(name, content, max_rows)]
+    for table in tables:
+        check_rows(table, max_rows)
+    return tables
+
+
+def check_rows(table: RawTable, max_rows: int) -> None:
+    if len(table.rows) > max_rows:
+        raise ImportProblem(
+            f"{table.name} has more than {max_rows:,} rows, which is the limit. Split it first."
+        )
+
+
 def _decode(content: bytes) -> str:
     if content.startswith((b"\xff\xfe", b"\xfe\xff")):
         return content.decode("utf-16", errors="replace")
@@ -163,6 +177,8 @@ def _is_records(items: list[Any]) -> bool:
 def _from_records(name: str, records: list[dict[str, Any]]) -> RawTable:
     flat = [_flatten(record) for record in records]
     header = list(dict.fromkeys(key for record in flat for key in record))
+    if len(header) > MAX_COLUMNS:  # checked before a wide table is built from them
+        raise ImportProblem(f"{name} has more than {MAX_COLUMNS} columns.")
     return RawTable(name, header, [[record.get(key) for key in header] for record in flat])
 
 
@@ -183,6 +199,8 @@ def _read_sqlite(filename: str, content: bytes, max_rows: int) -> list[RawTable]
         try:
             with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
                 connection.execute("PRAGMA trusted_schema = OFF")
+                # A calculated column could otherwise return a gigabyte for every row.
+                connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, len(content) + 1_000_000)
                 names = [
                     name
                     for (name,) in connection.execute(
@@ -325,11 +343,7 @@ def prepare(
     renamed = {table.name: names[id(table)] for table in tables}
     prepared = []
     for table in tables:
-        if len(table.rows) > max_rows:
-            raise ImportProblem(
-                f"{table.name} has more than {max_rows:,} rows. Split it, or raise "
-                "IMPORT_MAX_ROWS in .env."
-            )
+        check_rows(table, max_rows)
         prepared.append(_prepare_table(table, names[id(table)], renamed, reserved))
     return prepared
 

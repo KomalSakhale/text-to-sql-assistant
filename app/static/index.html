@@ -12,45 +12,70 @@
   <body>
     <noscript><p>This page needs JavaScript to work.</p></noscript>
     <main id="sign-in" hidden>
-      <div class="hero">
-        <div class="hero-text">
-          <img src="/static/icon.svg" alt="" width="64" height="64">
-          <h1>Text to SQL <em>Query AI Assistant</em></h1>
+      <div class="scene" aria-hidden="true">
+        <div class="scene-code"></div>
+        <div class="scene-tables"></div>
+      </div>
+      <div class="sign-in-text">
+        <h1>
+          <img src="/static/icon.svg" alt="" width="60" height="60">
+          <span>Text to SQL <em>Query AI Assistant</em></span>
+        </h1>
+        <p class="lead">
+          Ask your data a question in plain English. Get the answer, a chart, and the SQL behind it.
+        </p>
+        <form id="guest-form" hidden>
+          <button type="submit" id="try-demo" class="gold">Try the demo</button>
           <p>
-            Ask questions about your data in plain English, and get answers, charts and the SQL
-            behind them.
-          </p>
-          <form id="guest-form" hidden>
-            <button type="submit" id="try-demo" class="gold">Try the demo</button>
-            <p>
-              No account needed. It uses made-up shop data.
-              <span id="guest-account-hint">To use your own data, create an account.</span>
-            </p>
-            <p class="error" role="alert" hidden></p>
-          </form>
-        </div>
-        <form id="sign-in-form">
-          <h2 id="sign-in-title">Sign in</h2>
-          <label class="field">User name
-            <input type="text" name="username" required minlength="3" maxlength="30"
-              pattern="[A-Za-z0-9_.\-]+" title="Letters, numbers, dots, dashes and underscores"
-              autocomplete="username" autocapitalize="none" spellcheck="false">
-          </label>
-          <label class="field">Password
-            <input type="password" name="password" required minlength="10" maxlength="200"
-              autocomplete="current-password" aria-describedby="password-hint">
-          </label>
-          <p id="password-hint" class="note" hidden>
-            At least 10 characters. It cannot be reset, so keep it somewhere safe.
+            No account needed. It uses made-up shop data.
+            <span id="guest-account-hint">To use your own data, create an account.</span>
           </p>
           <p class="error" role="alert" hidden></p>
-          <button type="submit" id="sign-in-submit" class="primary wide">Sign in</button>
-          <p id="switch-line">
-            <span id="switch-text">New here?</span>
-            <button type="button" id="switch" class="link">Create an account</button>
-          </p>
         </form>
       </div>
+      <form id="sign-in-form">
+        <h2 id="sign-in-title">Sign in</h2>
+        <p id="reset-hint" class="note" hidden>
+          Type the recovery code that you saved when you created your account, and choose a new
+          password.
+        </p>
+        <label class="field">User name
+          <input type="text" name="username" required minlength="3" maxlength="30"
+            pattern="[A-Za-z0-9_.\-]+" title="Letters, numbers, dots, dashes and underscores"
+            autocomplete="username" autocapitalize="none" spellcheck="false">
+        </label>
+        <label class="field" id="code-field" hidden>Recovery code
+          <input type="text" name="recovery_code" maxlength="100" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
+            autocomplete="off" autocapitalize="characters" spellcheck="false" disabled>
+        </label>
+        <div class="field">
+          <label for="password" id="password-label">Password</label>
+          <div class="password-box">
+            <input type="password" id="password" name="password" required minlength="10" maxlength="200"
+              autocomplete="current-password" aria-describedby="password-hint">
+            <button type="button" id="show-password" aria-pressed="false" aria-label="Show password">Show</button>
+          </div>
+        </div>
+        <p id="password-hint" class="note" hidden>At least 10 characters. Several words work well.</p>
+        <p class="error" role="alert" hidden></p>
+        <button type="submit" id="sign-in-submit" class="primary wide">Sign in</button>
+        <p id="forgot-line"><button type="button" id="forgot" class="link">Forgot your password?</button></p>
+        <p id="switch-line">
+          <span id="switch-text">New here?</span>
+          <button type="button" id="switch" class="link">Create an account</button>
+        </p>
+      </form>
+      <section class="scene-demo" aria-label="Example">
+        <p id="scene-question"></p>
+        <pre id="scene-sql"></pre>
+        <ul id="scene-answer"></ul>
+      </section>
+      <ul class="promises">
+        <li><strong>Shows its work</strong> You see the SQL and every assumption.</li>
+        <li><strong>Only reads</strong> Questions can never change or delete data.</li>
+        <li><strong>Asks first</strong> Unclear question? It checks what you mean.</li>
+      </ul>
+      <button type="button" id="scene-pause" class="link">Pause animation</button>
     </main>
 
     <aside id="sidebar" aria-label="Your data" hidden>
@@ -65,8 +90,12 @@
       <ul id="datasets" aria-labelledby="datasets-title"></ul>
       <button type="button" id="show-demo" class="side-button" hidden>Show Demo shop again</button>
       <button type="button" id="theme" class="side-button">Dark theme</button>
+      <button type="button" id="recovery-missing" class="side-button" hidden>Set up password recovery</button>
       <div id="account">
-        <span>Signed in as <strong id="username"></strong></span>
+        <span id="guest-label">Trying the demo as a guest</span>
+        <button type="button" id="open-account" aria-label="Your account">
+          <strong id="username"></strong>
+        </button>
         <button type="button" id="sign-out" class="link">Sign out</button>
       </div>
     </aside>
@@ -224,6 +253,51 @@
         </form>
         <button type="button" id="delete-data" class="danger">Delete this data</button>
       </div>
+    </dialog>
+
+    <dialog id="account-dialog" aria-labelledby="account-title">
+      <div class="dialog-head">
+        <h2 id="account-title">Account: <span id="account-name"></span></h2>
+        <button type="button" class="icon-button" data-close aria-label="Close">✕</button>
+      </div>
+      <form id="password-form">
+        <h3>Change your password</h3>
+        <label class="field">Current password
+          <input type="password" name="current_password" required maxlength="200" autocomplete="current-password">
+        </label>
+        <label class="field">New password
+          <input type="password" name="new_password" required minlength="10" maxlength="200" autocomplete="new-password">
+        </label>
+        <p class="error" role="alert" hidden></p>
+        <div class="row">
+          <button type="submit">Change password</button>
+          <span id="password-status" class="note" role="status"></span>
+        </div>
+      </form>
+      <form id="recovery-form">
+        <h3>Recovery code</h3>
+        <p id="recovery-state" class="note"></p>
+        <label class="field">Current password
+          <input type="password" name="current_password" required maxlength="200" autocomplete="current-password">
+        </label>
+        <p class="error" role="alert" hidden></p>
+        <div class="row"><button type="submit">Make a new code</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="code-dialog" aria-labelledby="code-title" data-keep>
+      <h2 id="code-title">Save your recovery code</h2>
+      <p>
+        If you forget your password, this code lets you choose a new one. It is shown only now, and
+        nobody can look it up for you.
+      </p>
+      <p id="code"></p>
+      <div class="row">
+        <button type="button" id="code-copy">Copy</button>
+        <button type="button" id="code-download">Download</button>
+        <span id="code-status" class="note" role="status"></span>
+      </div>
+      <button type="button" class="primary wide" data-close>I have saved it</button>
     </dialog>
 
     <dialog id="delete-dialog" aria-labelledby="delete-title">

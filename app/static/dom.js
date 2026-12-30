@@ -11,6 +11,8 @@ export function element(tag, { text, ...properties } = {}, ...children) {
 
 export const byId = (id) => document.getElementById(id);
 
+// Here 401 means a wrong password or code, not that a sign-in ran out.
+const SIGN_IN_PATHS = ["/session", "/password-reset"];
 const UNREACHABLE = "I cannot reach the server. Check that it is running, then try again.";
 
 // The sign-in ran out, or it was ended in another tab. Loading again shows the sign-in page.
@@ -25,7 +27,7 @@ export async function send(path, options) {
   } catch {
     throw new Error(UNREACHABLE);
   }
-  if (path !== "/session") checkSignedIn(response);
+  if (!SIGN_IN_PATHS.includes(path)) checkSignedIn(response);
   if (response.status === 204) return null;
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {

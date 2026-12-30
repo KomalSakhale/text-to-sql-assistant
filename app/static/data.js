@@ -145,7 +145,7 @@ for (const dialog of document.querySelectorAll("dialog")) {
   }
   // A click on the dialog element itself is a click outside its content.
   dialog.addEventListener("click", (event) => {
-    if (event.target === dialog) dialog.close();
+    if (event.target === dialog && !("keep" in dialog.dataset)) dialog.close();
   });
 }
 

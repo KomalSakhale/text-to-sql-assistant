@@ -7,6 +7,8 @@ chart and the SQL behind it.
 **[Try the live demo](https://text-to-sql-assistant-ryij.onrender.com)**: choose **Try the demo**, no account needed. It runs on
 free hosting, so the first visit can take about a minute to load.
 
+![The sign-in page, with an example question, its SQL and the answer](docs/images/sign-in.png)
+
 ![A question answered with a line chart](docs/images/chart-line.png)
 
 ## Results
@@ -87,7 +89,7 @@ A refused or failing query is repaired once. If it fails again, the assistant sa
   [app/pipeline.py](app/pipeline.py).
 
 **Built with** Python, FastAPI, PostgreSQL 16, Google Gemini, sqlglot, Pydantic and plain
-JavaScript. 427 automated tests run against a real PostgreSQL.
+JavaScript. 442 automated tests run against a real PostgreSQL.
 
 ## Try it
 
@@ -115,5 +117,5 @@ the dev container, your own data, security, tests and connecting a live database
 - An answer can be wrong. The checks prove that a query is safe, not that it is correct, so the SQL
   and the assumptions are always shown.
 - Questions, visible column names, some values and result rows are sent to Google Gemini.
-- It is built for one server and a few dozen tables. There is no password reset, single sign-on or
-  audit log yet.
+- It is built for one server and a few dozen tables. There is no single sign-on, second factor
+  or audit log yet.

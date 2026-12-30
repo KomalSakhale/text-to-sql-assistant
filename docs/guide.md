@@ -79,6 +79,16 @@ For MySQL, SQL Server, Google Sheets and others, export the tables as CSV first.
   Columns with names such as email or phone start as private. Tick others, such as salary,
   yourself.
 
+### Forgotten passwords
+
+- **Creating an account shows a recovery code once.** With it, **Forgot your password?** on the
+  sign-in page accepts a new password. Each code works once, and you get a new one.
+- **Choose your user name at the bottom left** to change your password or make a new code. Accounts
+  from before this existed have none, and see **Set up password recovery**.
+- **The site needs no email address**, so it holds none that could leak. If someone loses both the
+  password and the code, whoever runs the site can make a new code:
+  `uv run python scripts/new_recovery_code.py USERNAME` (add `--hosted` for the site online).
+
 ### Upgrading an existing database
 
 The scripts in `db/init/` run only when the database is first created. To add what is new to an
@@ -184,12 +194,18 @@ All SQL from the LLM is treated as untrusted. These layers are independent:
    demo tables, and never runs SQL written by the LLM.
 4. **Private columns.** The assistant's role gets `SELECT` on the visible columns only, so
    PostgreSQL itself refuses a query that touches a private one. The LLM is not told that they exist.
-5. **Accounts.** Passwords are stored as scrypt hashes and session tokens as SHA-256 hashes. The
-   cookie is HttpOnly and SameSite=Strict. Ten wrong passwords lock that name for 15 minutes, from
-   that address. The role that runs the LLM's SQL cannot read any of this.
+5. **Accounts.** Passwords are stored as scrypt hashes, and session tokens and recovery codes as
+   SHA-256 hashes. The cookie is HttpOnly and SameSite=Strict. Ten wrong passwords or codes lock
+   that name for 15 minutes, from that address. A new password signs out every other browser. The
+   role that runs the LLM's SQL cannot read any of this.
 6. **Each query** runs in a read-only transaction with a 5 second limit, and returns at most
    200 rows.
-7. **The page** inserts everything as text and loads nothing from other sites. The key stays
+7. **Rows belong to one dataset.** PostgreSQL shows the rows of an imported table only to a
+   question about that dataset. This is a second wall between accounts, behind the validator.
+8. **Uploads** are read in a separate process with a memory and time limit (`IMPORT_MEMORY_MB`) and
+   without any keys, so a file that unpacks to gigabytes stops only itself. Requests that are too
+   large are cut off, whatever their headers claim.
+9. **The page** inserts everything as text and loads nothing from other sites. The key stays
    on the server.
 
 What you should know:
@@ -204,7 +220,8 @@ What you should know:
   password in `.env`, and set `ALLOW_SIGN_UP=false` once your team has accounts. If strangers may
   join, use the limits in `render.yaml`. The counts are
   kept in memory, so run one server process or move them to a shared store.
-- **There is no password reset, no single sign-on and no audit log.**
+- **There is no single sign-on, no second factor and no audit log**, and nobody outside the project
+  has tested its security.
 - **A permitted demo table is fully readable.** To hide a column there, grant access to a view that
   leaves it out, and list the view in place of the table.
 - **An answer can be wrong.** The checks prove that a query is safe, not that it is correct.
@@ -283,6 +300,7 @@ to start. `render.yaml` sets the rest:
 |---|---|---|
 | Questions for each | 15 an hour | 20 an hour |
 | Questions for all together | 150 a day | 150 a day |
+| Questions from one address | 40 an hour, together with accounts | 40 an hour |
 | Own data | none | 3 datasets of up to 10 MB |
 
 - Imports stop when the whole database reaches 400 MB.

@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     all_accounts_questions_per_day: int = Field(default=2000, ge=1)
     # Shared data is shown to everyone, so a site that strangers can join should not allow it.
     allow_sharing: bool = True
+    questions_per_hour_per_address: int = Field(default=1000, ge=1)
+    # Behind a proxy: the header in which it passes on the visitor's address. It must be one that
+    # the proxy always sets itself. Otherwise visitors could write any address into it.
+    client_address_header: str = ""
+    api_docs: bool = True
     # For a public demo: visitors may try the demo data without an account.
     allow_guests: bool = False
     guest_questions_per_hour: int = Field(default=15, ge=1)
@@ -38,6 +43,8 @@ class Settings(BaseSettings):
     )
     import_max_mb: int = Field(default=50, ge=1)
     import_max_rows: int = Field(default=200_000, ge=1)
+    # Reads uploads in a separate process that may use this much memory. 0 switches it off.
+    import_memory_mb: int = Field(default=0, ge=0)
     max_datasets_per_account: int = Field(default=100, ge=1)
     max_database_mb: int = Field(default=20_000, ge=1)
     # Set to false where strangers can sign up. They could otherwise reach the server's network.

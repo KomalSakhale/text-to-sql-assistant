@@ -30,6 +30,13 @@ services:
         value: "20"
       - key: ALL_ACCOUNTS_QUESTIONS_PER_DAY
         value: "150"
+      - key: QUESTIONS_PER_HOUR_PER_ADDRESS
+        value: "40"
+      # Cloudflare, which is in front of Render, always sets this header itself.
+      - key: CLIENT_ADDRESS_HEADER
+        value: cf-connecting-ip
+      - key: API_DOCS
+        value: "false"
       - key: ALLOW_SHARING
         value: "false"
       - key: MAX_DATASETS_PER_ACCOUNT
@@ -48,3 +55,5 @@ services:
         value: "10"
       - key: IMPORT_MAX_ROWS
         value: "50000"
+      - key: IMPORT_MEMORY_MB
+        value: "300"

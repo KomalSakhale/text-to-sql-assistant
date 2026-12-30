@@ -276,9 +276,13 @@ def test_health_docs_and_chat_screen(api):
         "theme.js",
         "voice.js",
         "auth.js",
+        "account.js",
+        "scene.js",
         "chart.js",
         "style.css",
         "icon.svg",
         "bin.svg",
+        "sql.svg",
+        "tables.svg",
     ):
         assert client.get(f"/static/{asset}").status_code == 200

@@ -193,6 +193,15 @@ class DatasetStore:
                     )
                 )
         connection.execute(sql.SQL("ANALYZE {}").format(name))
+        # A second wall between accounts, should the validator ever let a query through that names
+        # another dataset. app/database.py says which dataset a query is for.
+        connection.execute(sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(name))
+        connection.execute(
+            sql.SQL(
+                "CREATE POLICY one_dataset ON {} FOR SELECT TO assistant_ro"
+                " USING (current_setting('app.dataset', true) = {})"
+            ).format(name, sql.Literal(schema))
+        )
 
     def set_rules(self, user: User, dataset_id: str, rules: str) -> bool:
         with self._transaction() as connection:

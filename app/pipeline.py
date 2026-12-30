@@ -148,7 +148,7 @@ class Pipeline:
                 assumptions = [UNSTATED_ASSUMPTION]
             try:
                 sql = validate(draft.sql, source.tables, source.schema)
-                result = self._database.run_query(sql)
+                result = self._database.run_query(sql, source.schema)
                 return QueryRun(sql=sql, assumptions=assumptions, result=result)
             except SQLRejected as error:
                 logger.warning("SQL rejected: %s | %s", error, draft.sql)

@@ -98,16 +98,19 @@ class Database:
         self.close()
 
     @contextmanager
-    def _read_only(self) -> Iterator[psycopg.Connection]:
-        """A read-only transaction with a statement timeout, always rolled back."""
+    def _read_only(self, dataset: str = "") -> Iterator[psycopg.Connection]:
+        """A read-only transaction with a statement timeout, always rolled back.
+
+        PostgreSQL shows the rows of an imported table only while its dataset is the one named here.
+        """
         try:
             with self._pool.connection() as connection:
                 connection.execute("SET TRANSACTION READ ONLY")
                 # UTC, so that dates and months do not depend on where the server runs.
                 connection.execute(
                     "SELECT set_config('statement_timeout', %s, true),"
-                    " set_config('timezone', 'UTC', true)",
-                    [str(self._statement_timeout_ms)],
+                    " set_config('timezone', 'UTC', true), set_config('app.dataset', %s, true)",
+                    [str(self._statement_timeout_ms), dataset],
                 )
                 yield connection
                 connection.rollback()
@@ -172,15 +175,15 @@ class Database:
         query = sql.SQL("SELECT {} FROM {} LIMIT {}").format(
             sql.SQL(", ").join(map(sql.Identifier, columns)), sql.Identifier(schema, table), count
         )
-        return self.run_query(query.as_string())
+        return self.run_query(query.as_string(), schema)
 
-    def run_query(self, query: str) -> QueryResult:
+    def run_query(self, query: str, dataset: str = "") -> QueryResult:
         """Run one query and return at most max_rows rows.
 
         A server-side cursor stops reading at the limit without changing the SQL. It also
         makes PostgreSQL refuse anything that is not a plain query.
         """
-        with self._read_only() as connection, connection.cursor(name="assistant") as cursor:
+        with self._read_only(dataset) as connection, connection.cursor(name="assistant") as cursor:
             cursor.execute(query)
             rows = cursor.fetchmany(self._max_rows + 1)
             columns = [column.name for column in cursor.description or []]

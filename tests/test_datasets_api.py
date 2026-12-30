@@ -1,13 +1,16 @@
 """Importing data through HTTP into a real database, then asking about it."""
 
 import io
+import json
+import subprocess
+import sys
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.conninfo import conninfo_to_dict
 
-from app import importers
+from app import importers, sandbox
 from app.config import get_settings
 from app.main import create_app
 from tests.conftest import sign_up
@@ -144,7 +147,11 @@ def test_database_roles_keep_reading_and_importing_apart(api, raw_connection):
     dataset = upload(client, ("sales.csv", CSV)).json()["id"]
 
     raw_connection.execute("SET default_transaction_read_only = off")
-    assert raw_connection.execute(f"SELECT COUNT(*) FROM {dataset}.sales").fetchone() == (3,)
+    # The rows show only while the app says that it is asking about this very dataset.
+    for named, visible in (("", 0), ("ds_other", 0), (dataset, 3)):
+        raw_connection.execute("SELECT set_config('app.dataset', %s, false)", [named])
+        found = raw_connection.execute(f"SELECT COUNT(*) FROM {dataset}.sales").fetchone()
+        assert found == (visible,)
     for sql in (
         f"DELETE FROM {dataset}.sales",
         f"DROP TABLE {dataset}.sales",
@@ -329,6 +336,45 @@ def test_a_public_address_is_used_as_it_was_checked(monkeypatch):
     with pytest.raises(importers.ImportProblem):
         importers.read_postgres("db.example", 5432, "d", "u", "p", "s", 9, allow_private=False)
     assert (seen["host"], seen["hostaddr"]) == ("db.example", "8.8.8.8")
+
+
+def test_a_very_wide_or_long_file_is_refused_early(api):
+    client, _ = api(import_max_rows=100)
+    wide = json.dumps([{f"key{number}": 1} for number in range(20_000)])
+    for file, reason in [(("a.json", wide), "columns"), (("a.csv", "a\n" + "b\n" * 101), "rows")]:
+        response = upload(client, file)
+        assert (response.status_code, reason in response.text) == (400, True)
+
+
+def test_reading_in_a_separate_process(api):
+    client, _ = api(import_memory_mb=300)
+    assert upload(client, ("sales.csv", CSV)).json()["tables"][0]["rows"] == 3
+    bad = upload(client, ("photo.png", "x"))
+    assert (bad.status_code, "Use CSV" in bad.text) == (400, True)
+    details = {"host": "127.0.0.1", "port": 1, "database": "d", "user": "u"}
+    assert "could not connect" in client.post("/datasets/postgres", json=details).text
+
+
+def test_the_separate_process_gets_no_secrets(monkeypatch):
+    seen = {}
+
+    def run(*_, env, **__):
+        seen.update(env)
+        return subprocess.CompletedProcess([], 1, b"")
+
+    monkeypatch.setenv("GEMINI_API_KEY", "top-secret")
+    monkeypatch.setattr(sandbox.subprocess, "run", run)
+    with pytest.raises(importers.ImportProblem, match="too large"):
+        sandbox.read("files", [], 1, memory_mb=300)
+    assert set(seen) <= {"PATH", "SYSTEMROOT"}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no memory limit for a process")
+def test_a_file_that_unpacks_to_gigabytes_stops_only_itself(api):
+    client, _ = api(import_memory_mb=300)
+    response = upload(client, ("a.csv", "a\n" * 8_000_000))
+    assert (response.status_code, "too large" in response.text) == (400, True)
+    assert upload(client, ("sales.csv", CSV)).status_code == 201
 
 
 STAFF = "Name,City,Salary\nAsha,Pune,900\nRavi,Pune,700\nMeena,Lima,800\n"

@@ -1,5 +1,6 @@
 """Accounts, sign-ins and limits, through HTTP and a real database."""
 
+import secrets
 from contextlib import contextmanager
 
 import psycopg
@@ -38,6 +39,9 @@ def store():
         yield connection
 
 
+CHANGE = {"current_password": PASSWORD, "new_password": "a brand new one"}
+
+
 def sign_in(client, name, password=PASSWORD):
     return client.post("/session", json={"username": name, "password": password})
 
@@ -50,6 +54,8 @@ def test_sign_up_sign_out_and_sign_in(start):
         "can_sign_up": True,
         "can_be_guest": False,
         "can_share": True,
+        "has_recovery_code": False,
+        "recovery_code": None,
     }
     name = sign_up(client)
     assert client.get("/session").json()["username"] == name
@@ -77,11 +83,13 @@ def test_everything_but_the_page_needs_a_sign_in(start):
         ("PUT", "/datasets/x/sharing", {"json": {"shared": True}}),
         ("PUT", "/datasets/x/private-columns", {"json": {"private_columns": {}}}),
         ("DELETE", "/datasets/x", {}),
+        ("PUT", "/account/password", {"json": CHANGE}),
+        ("POST", "/account/recovery-code", {"json": {"current_password": "x"}}),
     ]:
         assert client.request(method, path, **body).status_code == 401, path
     # Fails when a route is added without being listed above.
     routes = {p for p in client.get("/openapi.json").json()["paths"]}
-    assert len(routes - {"/session", "/users", "/guest", "/health"}) == 9
+    assert len(routes - {"/session", "/users", "/guest", "/health", "/password-reset"}) == 11
 
 
 def test_a_signed_out_token_no_longer_works(start):
@@ -161,6 +169,149 @@ def test_guessing_a_password_is_limited(start):
     assert sign_in(client, name).status_code == 429
 
 
+def test_one_address_cannot_try_a_password_on_many_names(start):
+    client = start()
+    codes = [sign_in(client, f"nobody{n}", "wrong password").status_code for n in range(61)]
+    assert codes == [401] * 60 + [429]
+
+
+# --- Forgotten and changed passwords ---
+
+
+def new_account(client):
+    name = f"user_{secrets.token_hex(5)}"
+    reply = client.post("/users", json={"username": name, "password": PASSWORD}).json()
+    return name, reply["recovery_code"]
+
+
+def reset(client, name, code):
+    body = {"username": name, "recovery_code": code, "password": "a brand new one"}
+    return client.post("/password-reset", json=body)
+
+
+def test_a_recovery_code_replaces_a_forgotten_password_once(start, store):
+    thief, client = start(), start()
+    name, code = new_account(thief)
+    assert code not in str(store.execute("SELECT * FROM assistant_data.users").fetchall())
+
+    typed = f" {code.lower().replace('-', ' ')} "
+    reply = reset(client, name, typed)
+    assert reply.status_code == 200
+    assert client.get("/session").json()["username"] == name
+    assert thief.get("/session").json()["username"] is None  # signed out everywhere else
+    assert sign_in(thief, name).status_code == 401
+    assert sign_in(thief, name, "a brand new one").status_code == 200
+
+    assert reset(client, name, code).status_code == 401
+    assert reset(client, name, reply.json()["recovery_code"]).status_code == 200
+
+
+def test_guessing_a_recovery_code_is_limited_and_reveals_no_names(start):
+    client = start()
+    name, code = new_account(client)
+    wrong = reset(client, name, "AAAAA-AAAAA-AAAAA-AAAAA")
+    unknown = reset(client, "nobody_here", "AAAAA-AAAAA-AAAAA-AAAAA")
+    assert (wrong.status_code, wrong.json()) == (unknown.status_code, unknown.json())
+    assert wrong.status_code == 401
+    for _ in range(9):
+        assert reset(client, name, "wrong").status_code == 401
+    assert reset(client, name, code).status_code == 429
+
+
+def test_an_account_without_a_code_cannot_be_reset(start, store):
+    client = start()
+    name, _ = new_account(client)
+    store.execute(
+        "UPDATE assistant_data.users SET recovery_hash = NULL WHERE username = %s", [name]
+    )
+    assert client.get("/session").json()["has_recovery_code"] is False
+    for code in ("null", "-", "None"):
+        assert reset(client, name, code).status_code == 401
+
+
+def test_changing_the_password_needs_the_old_one_and_signs_out_others(start):
+    client, other = start(), start()
+    name, _ = new_account(client)
+    sign_in(other, name)
+    wrong = CHANGE | {"current_password": "not it"}
+    assert client.put("/account/password", json=wrong).status_code == 403
+    assert client.put("/account/password", json=CHANGE).status_code == 204
+    assert client.get("/session").json()["username"] == name
+    assert other.get("/session").json()["username"] is None
+    assert sign_in(other, name).status_code == 401
+    assert sign_in(other, name, CHANGE["new_password"]).status_code == 200
+
+
+def test_a_new_recovery_code_replaces_the_old_one(start):
+    client = start()
+    name, old = new_account(client)
+    url = "/account/recovery-code"
+    assert client.post(url, json={"current_password": "not it"}).status_code == 403
+    code = client.post(url, json={"current_password": PASSWORD}).json()["recovery_code"]
+    assert reset(client, name, old).status_code == 401
+    assert reset(client, name, code).status_code == 200
+
+
+# --- Every request ---
+
+
+def test_a_refused_password_is_not_sent_back(start):
+    response = start().post("/users", json={"username": "someone", "password": "hunter2"})
+    assert (response.status_code, "hunter2" in response.text) == (422, False)
+
+
+def test_an_endless_request_is_cut_off(start):
+    sent = 0
+
+    def body():
+        nonlocal sent
+        for _ in range(100):
+            sent += 100_000
+            yield b" " * 100_000
+
+    headers = {"content-type": "application/json"}  # and no content-length
+    assert start().post("/session", content=body(), headers=headers).status_code == 413
+
+
+def test_security_headers(start):
+    client = start(secure_cookie=True, api_docs=False)
+    page, data = client.get("/"), client.get("/session")
+    for response in (page, data, client.get("/static/app.js")):
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert "max-age" in response.headers["strict-transport-security"]
+    assert data.headers["cache-control"] == "no-store"
+    assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    assert client.get("/docs").status_code == client.get("/redoc").status_code == 404
+
+
+def test_the_address_comes_only_from_the_header_of_the_proxy(start):
+    client = start(client_address_header="cf-connecting-ip")
+    name = sign_up(client)
+
+    def codes(tries, **headers):
+        body = {"username": name, "password": "wrong password"}
+        return [client.post("/session", json=body, headers=headers).status_code for _ in tries]
+
+    assert codes(range(11), **{"cf-connecting-ip": "203.0.113.5"})[-1] == 429
+    # A name that someone else locked still works from another address.
+    assert codes(range(1), **{"cf-connecting-ip": "203.0.113.6"}) == [401]
+    assert codes(range(1), **{"cf-connecting-ip": "203.0.113.5", "x-forwarded-for": "8.8.8.8"}) == [
+        429
+    ]
+    # Neighbours in one IPv6 network count as one.
+    assert codes(range(10), **{"cf-connecting-ip": "2001:db8::1"})[-1] == 401
+    assert codes(range(1), **{"cf-connecting-ip": "2001:db8::2"}) == [429]
+
+
+def test_questions_are_limited_for_each_address(start):
+    client = start(questions_per_hour_per_address=1)
+    codes = []
+    for _ in range(2):
+        sign_up(client)
+        codes.append(client.post("/ask", json={"question": "q"}).status_code)
+    assert codes == [500, 429]  # 500 is the fake LLM, which has no reply here
+
+
 # --- Guests ---
 
 
@@ -183,6 +334,8 @@ def test_a_guest_can_look_at_the_demo_and_store_nothing(start):
         ("PUT", "/datasets/x/sharing", {"json": {"shared": True}}),
         ("PUT", "/datasets/x/private-columns", {"json": {"private_columns": {}}}),
         ("DELETE", "/datasets/x", {}),
+        ("PUT", "/account/password", {"json": CHANGE}),
+        ("POST", "/account/recovery-code", {"json": {"current_password": "x"}}),
     ]:
         assert client.request(method, path, **body).status_code == 403, path
 
@@ -261,7 +414,7 @@ def test_the_first_account_takes_over_data_from_before_accounts():
         accounts = Accounts(OneTransaction(connection), allow_sign_up=False)
         accounts.create_guest()  # a visitor does not count as the first account
         assert accounts.can_sign_up()
-        first = accounts.create("first", PASSWORD)
+        first, _ = accounts.create("first", PASSWORD)
         assert not accounts.can_sign_up()
         accounts.create("second", PASSWORD)
         row = connection.execute("SELECT owner_id FROM assistant_data.datasets").fetchone()

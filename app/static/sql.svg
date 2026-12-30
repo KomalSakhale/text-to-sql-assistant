@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1860" height="780" viewBox="0 0 1860 780"><style>text{font:16px ui-monospace,"Cascadia Code",Consolas,Menlo,monospace;fill:#8fb8b0;white-space:pre}.k{fill:#6fe0cd}.s{fill:#ffd27a}.n{fill:#ff9f7a}</style>
+<text x="20" y="20"><tspan class="k">SELECT</tspan> p.name, <tspan class="k">SUM</tspan>(i.quantity * i.unit_price) <tspan class="k">AS</tspan> revenue</text>
+<text x="20" y="50"><tspan class="k">FROM</tspan> order_items <tspan class="k">AS</tspan> i</text>
+<text x="20" y="80"><tspan class="k">JOIN</tspan> products <tspan class="k">AS</tspan> p <tspan class="k">USING</tspan> (product_id)</text>
+<text x="20" y="110"><tspan class="k">GROUP</tspan> <tspan class="k">BY</tspan> p.name</text>
+<text x="20" y="140"><tspan class="k">ORDER</tspan> <tspan class="k">BY</tspan> revenue <tspan class="k">DESC</tspan></text>
+<text x="20" y="170"><tspan class="k">LIMIT</tspan> <tspan class="n">10</tspan>;</text>
+<text x="20" y="230"><tspan class="k">SELECT</tspan> c.country, <tspan class="k">COUNT</tspan>(*) <tspan class="k">AS</tspan> customers</text>
+<text x="20" y="260"><tspan class="k">FROM</tspan> customers <tspan class="k">AS</tspan> c</text>
+<text x="20" y="290"><tspan class="k">GROUP</tspan> <tspan class="k">BY</tspan> c.country</text>
+<text x="20" y="320"><tspan class="k">HAVING</tspan> <tspan class="k">COUNT</tspan>(*) &gt; <tspan class="n">5</tspan>;</text>
+<text x="20" y="380"><tspan class="k">SELECT</tspan> <tspan class="k">DATE_TRUNC</tspan>(<tspan class="s">&#x27;month&#x27;</tspan>, o.order_date) <tspan class="k">AS</tspan> month,</text>
+<text x="20" y="410">       <tspan class="k">AVG</tspan>(i.unit_price) <tspan class="k">AS</tspan> average_price</text>
+<text x="20" y="440"><tspan class="k">FROM</tspan> orders <tspan class="k">AS</tspan> o</text>
+<text x="20" y="470"><tspan class="k">JOIN</tspan> order_items <tspan class="k">AS</tspan> i <tspan class="k">USING</tspan> (order_id)</text>
+<text x="20" y="500"><tspan class="k">WHERE</tspan> o.status = <tspan class="s">&#x27;completed&#x27;</tspan></text>
+<text x="20" y="530"><tspan class="k">GROUP</tspan> <tspan class="k">BY</tspan> month</text>
+<text x="20" y="560"><tspan class="k">ORDER</tspan> <tspan class="k">BY</tspan> month;</text>
+<text x="20" y="620"><tspan class="k">SELECT</tspan> c.full_name</text>
+<text x="20" y="650"><tspan class="k">FROM</tspan> customers <tspan class="k">AS</tspan> c</text>
+<text x="20" y="680"><tspan class="k">LEFT</tspan> <tspan class="k">JOIN</tspan> orders <tspan class="k">AS</tspan> o <tspan class="k">USING</tspan> (customer_id)</text>
+<text x="20" y="710"><tspan class="k">WHERE</tspan> o.order_id <tspan class="k">IS</tspan> <tspan class="k">NULL</tspan>;</text>
+<text x="640" y="50"><tspan class="k">SELECT</tspan> <tspan class="k">DATE_TRUNC</tspan>(<tspan class="s">&#x27;month&#x27;</tspan>, o.order_date) <tspan class="k">AS</tspan> month,</text>
+<text x="640" y="80">       <tspan class="k">AVG</tspan>(i.unit_price) <tspan class="k">AS</tspan> average_price</text>
+<text x="640" y="110"><tspan class="k">FROM</tspan> orders <tspan class="k">AS</tspan> o</text>
+<text x="640" y="140"><tspan class="k">JOIN</tspan> order_items <tspan class="k">AS</tspan> i <tspan class="k">USING</tspan> (order_id)</text>
+<text x="640" y="170"><tspan class="k">WHERE</tspan> o.status = <tspan class="s">&#x27;completed&#x27;</tspan></text>
+<text x="640" y="200"><tspan class="k">GROUP</tspan> <tspan class="k">BY</tspan> month</text>
+<text x="640" y="230"><tspan class="k">ORDER</tspan> <tspan class="k">BY</tspan> month;</text>
+<text x="640" y="290"><tspan class="k">SELECT</tspan> c.full_name</text>
+<text x="640" y="320"><tspan class="k">FROM</tspan> customers <tspan class="k">AS</tspan> c</text>
+<text x="640" y="350"><tspan class="k">LEFT</tspan> <tspan class="k">JOIN</tspan> orders <tspan class="k">AS</tspan> o <tspan class="k">USING</tspan> (customer_id)</text>
+<text x="640" y="380"><tspan class="k">WHERE</tspan> o.order_id <tspan class="k">IS</tspan> <tspan class="k">NULL</tspan>;</text>
+<text x="640" y="470"><tspan class="k">SELECT</tspan> p.name, <tspan class="k">SUM</tspan>(i.quantity * i.unit_price) <tspan class="k">AS</tspan> revenue</text>
+<text x="640" y="500"><tspan class="k">FROM</tspan> order_items <tspan class="k">AS</tspan> i</text>
+<text x="640" y="530"><tspan class="k">JOIN</tspan> products <tspan class="k">AS</tspan> p <tspan class="k">USING</tspan> (product_id)</text>
+<text x="640" y="560"><tspan class="k">GROUP</tspan> <tspan class="k">BY</tspan> p.name</text>
+<text x="640" y="590"><tspan class="k">ORDER</tspan> <tspan class="k">BY</tspan> revenue <tspan class="k">DESC</tspan></text>
+<text x="640" y="620"><tspan class="k">LIMIT</tspan> <tspan class="n">10</tspan>;</text>
+<text x="640" y="680"><tspan class="k">SELECT</tspan> c.country, <tspan class="k">COUNT</tspan>(*) <tspan class="k">AS</tspan> customers</text>
+<text x="640" y="710"><tspan class="k">FROM</tspan> customers <tspan class="k">AS</tspan> c</text>
+<text x="640" y="740"><tspan class="k">GROUP</tspan> <tspan class="k">BY</tspan> c.country</text>
+<text x="640" y="770"><tspan class="k">HAVING</tspan> <tspan class="k">COUNT</tspan>(*) &gt; <tspan class="n">5</tspan>;</text>
+<text x="1260" y="50"><tspan class="k">SELECT</tspan> c.full_name</text>
+<text x="1260" y="80"><tspan class="k">FROM</tspan> customers <tspan class="k">AS</tspan> c</text>
+<text x="1260" y="110"><tspan class="k">LEFT</tspan> <tspan class="k">JOIN</tspan> orders <tspan class="k">AS</tspan> o <tspan class="k">USING</tspan> (customer_id)</text>
+<text x="1260" y="140"><tspan class="k">WHERE</tspan> o.order_id <tspan class="k">IS</tspan> <tspan class="k">NULL</tspan>;</text>
+<text x="1260" y="230"><tspan class="k">SELECT</tspan> p.name, <tspan class="k">SUM</tspan>(i.quantity * i.unit_price) <tspan class="k">AS</tspan> revenue</text>
+<text x="1260" y="260"><tspan class="k">FROM</tspan> order_items <tspan class="k">AS</tspan> i</text>
+<text x="1260" y="290"><tspan class="k">JOIN</tspan> products <tspan class="k">AS</tspan> p <tspan class="k">USING</tspan> (product_id)</text>
+<text x="1260" y="320"><tspan class="k">GROUP</tspan> <tspan class="k">BY</tspan> p.name</text>
+<text x="1260" y="350"><tspan class="k">ORDER</tspan> <tspan class="k">BY</tspan> revenue <tspan class="k">DESC</tspan></text>
+<text x="1260" y="380"><tspan class="k">LIMIT</tspan> <tspan class="n">10</tspan>;</text>
+<text x="1260" y="440"><tspan class="k">SELECT</tspan> c.country, <tspan class="k">COUNT</tspan>(*) <tspan class="k">AS</tspan> customers</text>
+<text x="1260" y="470"><tspan class="k">FROM</tspan> customers <tspan class="k">AS</tspan> c</text>
+<text x="1260" y="500"><tspan class="k">GROUP</tspan> <tspan class="k">BY</tspan> c.country</text>
+<text x="1260" y="530"><tspan class="k">HAVING</tspan> <tspan class="k">COUNT</tspan>(*) &gt; <tspan class="n">5</tspan>;</text>
+<text x="1260" y="590"><tspan class="k">SELECT</tspan> <tspan class="k">DATE_TRUNC</tspan>(<tspan class="s">&#x27;month&#x27;</tspan>, o.order_date) <tspan class="k">AS</tspan> month,</text>
+<text x="1260" y="620">       <tspan class="k">AVG</tspan>(i.unit_price) <tspan class="k">AS</tspan> average_price</text>
+<text x="1260" y="650"><tspan class="k">FROM</tspan> orders <tspan class="k">AS</tspan> o</text>
+<text x="1260" y="680"><tspan class="k">JOIN</tspan> order_items <tspan class="k">AS</tspan> i <tspan class="k">USING</tspan> (order_id)</text>
+<text x="1260" y="710"><tspan class="k">WHERE</tspan> o.status = <tspan class="s">&#x27;completed&#x27;</tspan></text>
+<text x="1260" y="740"><tspan class="k">GROUP</tspan> <tspan class="k">BY</tspan> month</text>
+<text x="1260" y="770"><tspan class="k">ORDER</tspan> <tspan class="k">BY</tspan> month;</text>
+</svg>

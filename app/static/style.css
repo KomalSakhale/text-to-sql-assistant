@@ -390,6 +390,8 @@ main {
   background:
     radial-gradient(circle at 100% 0, rgb(242 184 75 / 38%), transparent 45%),
     radial-gradient(circle at 0 100%, rgb(44 190 165 / 40%), transparent 55%),
+    linear-gradient(rgb(11 58 53 / 84%), rgb(11 58 53 / 84%)),
+    url("/static/sql.svg") -40px -20px / 1500px,
     #0b3a35;
   box-shadow: 0 18px 40px rgb(11 58 53 / 22%);
   color: #f2fbf9;
@@ -1148,52 +1150,143 @@ body:not(.no-sharing) #only-you,
   color: var(--highlight);
 }
 
+/* Sign-in page. It is dark in both themes, like the side panel. Only the form follows them. */
+
 #sign-in {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-column: 1 / -1;
-  place-items: center;
   width: 100%;
-  max-width: 62rem;
-  margin: 0 auto;
-  padding: 1.25rem;
+  max-width: none;
+  margin: 0;
+  grid-template: "text form" auto "demo form" auto "promises promises" auto "pause pause" auto / minmax(0, 1.15fr) minmax(0, 24rem);
+  align-content: center;
+  gap: 1.6rem clamp(2rem, 6vw, 5rem);
+  overflow: hidden;
+  padding: 2rem max(1.25rem, calc((100vw - 70rem) / 2)) 1rem;
+  background:
+    radial-gradient(circle at 88% 8%, rgb(242 184 75 / 30%), transparent 38%),
+    radial-gradient(circle at 5% 95%, rgb(44 190 165 / 38%), transparent 48%),
+    #06231f;
+  color: #f2fbf9;
 }
 
-#sign-in .hero {
-  gap: 3rem;
-  padding: clamp(1.4rem, 5vw, 3.5rem);
+.scene,
+.scene > * {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
+/* The picture of SQL is 780 pixels high and repeats, so moving by that much shows no jump. */
+.scene-code {
+  inset: -60% -20%;
+  background: url("/static/sql.svg") 50% 0 / 1860px 780px;
+  opacity: 0.2;
+  rotate: -9deg;
+  animation: drift 90s linear infinite;
+}
+
+.scene-tables {
+  inset: auto -9rem -5rem auto;
+  width: 760px;
+  height: 560px;
+  background: url("/static/tables.svg") no-repeat;
+  opacity: 0.55;
+  animation: float 14s ease-in-out infinite alternate;
+}
+
+/* Keeps the text on the left easy to read. */
+.scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(100deg, rgb(6 35 31 / 88%) 20%, transparent 75%);
+}
+
+.paused .scene > * {
+  animation-play-state: paused;
+}
+
+@keyframes drift {
+  to {
+    transform: translateY(780px);
+  }
+}
+
+@keyframes float {
+  to {
+    transform: translate(-18px, -22px);
+  }
+}
+
+.sign-in-text {
+  grid-area: text;
 }
 
 #sign-in h1 {
-  margin-top: 1rem;
-  font-size: clamp(1.8rem, 4vw, 2.6rem);
-  letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  font-size: clamp(2rem, 4.6vw, 3.25rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+
+#sign-in h1 img {
+  flex: none;
 }
 
 #sign-in h1 em {
   display: block;
+  color: #ffd27a;
+  font-style: normal;
+}
+
+.lead {
+  max-width: 34rem;
+  margin: 1.1rem 0 0;
+  color: #d9ece8;
+  font-size: clamp(1.05rem, 1.6vw, 1.2rem);
+  text-wrap: pretty;
 }
 
 #guest-form {
-  margin-top: 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.1rem;
+  margin-top: 1.4rem;
 }
 
 #guest-form p {
-  margin-top: 0.5rem;
+  flex: 1 1 15rem;
+  max-width: 21rem;
+  margin: 0;
+  color: #cfe6e1;
   font-size: 0.9rem;
 }
 
 #guest-form .error {
+  flex-basis: 100%;
   color: var(--text);
 }
 
 .gold {
-  min-height: 3.2rem;
-  padding-inline: 1.75rem;
-  font-size: 1.1rem;
+  min-height: 3.4rem;
+  padding-inline: 2rem;
+  font-size: 1.15rem;
   font-weight: 700;
 }
 
-.hero :focus-visible {
+.gold:hover:not(:disabled) {
+  border-color: transparent;
+  background: linear-gradient(135deg, #ffe0a0, #f7b745);
+}
+
+#sign-in :focus-visible {
   outline-color: #ffd27a;
 }
 
@@ -1202,25 +1295,228 @@ body:not(.no-sharing) #only-you,
 }
 
 #sign-in-form {
+  grid-area: form;
+  align-self: center;
   display: grid;
   gap: 1rem;
-  padding: 1.5rem;
-  border-radius: 1rem;
+  padding: 1.75rem;
+  border-radius: 1.25rem;
   background: var(--surface);
+  box-shadow: 0 30px 70px rgb(0 0 0 / 45%);
   color: var(--text);
 }
 
 #sign-in-form h2 {
-  font-size: 1.35rem;
+  font-size: 1.5rem;
 }
 
 #sign-in-form p {
   margin: 0;
-  color: inherit;
 }
 
-#sign-in-form .note {
-  color: var(--muted);
+#forgot-line {
+  margin-block: -0.4rem !important;
+}
+
+.password-box {
+  position: relative;
+}
+
+.password-box input {
+  padding-right: 4.2rem;
+}
+
+.password-box button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  border-color: transparent;
+  background: none;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.scene-demo {
+  grid-area: demo;
+  display: grid;
+  gap: 0.8rem;
+  align-content: start;
+  max-width: 37rem;
+  min-height: 17.2rem;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid rgb(111 224 205 / 30%);
+  border-radius: 1.1rem;
+  background: rgb(4 27 24 / 86%);
+}
+
+#scene-question {
+  justify-self: start;
+  min-height: 2.4rem;
+  margin: 0;
+  padding: 0.45rem 0.9rem;
+  border-radius: 1rem 1rem 1rem 0.25rem;
+  background: #14625a;
+  font-weight: 600;
+}
+
+#scene-sql {
+  min-height: 4.7rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #dcefeb;
+  font: 0.88rem/1.75 ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
+  white-space: pre-wrap;
+}
+
+#scene-sql .keyword {
+  color: #6fe0cd;
+}
+
+#scene-sql .text {
+  color: #ffd27a;
+}
+
+#scene-sql .number {
+  color: #ff9f7a;
+}
+
+#scene-answer,
+.promises {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#scene-answer {
+  display: grid;
+  gap: 0.35rem;
+}
+
+#scene-answer li {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr) 4.5rem;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.9rem;
+}
+
+#scene-answer strong {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.scene-bar {
+  width: calc(100% * var(--share));
+  height: 0.7rem;
+  border-radius: 0 4px 4px 0;
+  background: #ffd27a;
+  transform-origin: left;
+  animation: grow 0.6s ease-out;
+}
+
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.promises {
+  grid-area: promises;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid rgb(111 224 205 / 25%);
+  color: #cfe6e1;
+  font-size: 0.95rem;
+}
+
+.promises strong {
+  display: block;
+  color: #ffffff;
+  font-size: 1.05rem;
+}
+
+#scene-pause {
+  grid-area: pause;
+  justify-self: end;
+  color: #a9c9c3;
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+@media (max-width: 58rem) {
+  #sign-in {
+    grid-template: "text" auto "form" auto "demo" auto "promises" auto "pause" auto / minmax(0, 1fr);
+    padding: 1.75rem 1.1rem 1rem;
+  }
+
+  .sign-in-text,
+  #sign-in-form,
+  .scene-demo {
+    width: 100%;
+    max-width: 34rem;
+    justify-self: center;
+  }
+
+  #sign-in-form {
+    padding: 1.35rem;
+  }
+
+  .promises {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The account and its recovery code */
+
+#account-dialog,
+#code-dialog {
+  width: min(30rem, calc(100vw - 1.5rem));
+}
+
+#account-dialog .row button {
+  flex: none;
+}
+
+#account-dialog form + form {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+#code-dialog > h2 {
+  margin-top: 1.25rem;
+}
+
+#code {
+  padding: 1rem 0.5rem;
+  border: 1px dashed var(--accent);
+  border-radius: 0.8rem;
+  background: var(--accent-soft);
+  font: 700 clamp(0.95rem, 4.4vw, 1.3rem) / 1.4 ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
+  text-align: center;
+  user-select: all;
+}
+
+#code-dialog > .wide {
+  width: calc(100% - 2.5rem);
+}
+
+#open-account {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0.35rem 0.75rem;
+  border-color: rgb(169 201 195 / 45%);
+  background: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#recovery-missing {
+  border-color: var(--highlight);
+  color: var(--highlight);
 }
 
 /* Phones and small tablets: the side panel slides in over the page. */
@@ -1288,7 +1584,9 @@ body:not(.no-sharing) #only-you,
     transition: none;
   }
 
-  #mic[aria-pressed="true"] {
+  #mic[aria-pressed="true"],
+  .scene > *,
+  .scene-bar {
     animation: none;
   }
 }
