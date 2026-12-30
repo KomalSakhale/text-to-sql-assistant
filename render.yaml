@@ -20,10 +20,23 @@ services:
         value: gemini-3.1-flash-lite
       - key: GEMINI_BACKUP_MODEL
         value: gemini-3.5-flash-lite
-      # Visitors try the demo as guests. Only the owner can have an account and add data.
+      # Visitors try the demo as guests, or create an account to use their own data. The limits
+      # below protect the free Gemini quota, the free database and the other visitors.
       - key: ALLOW_GUESTS
         value: "true"
       - key: ALLOW_SIGN_UP
+        value: "true"
+      - key: QUESTIONS_PER_HOUR
+        value: "20"
+      - key: ALL_ACCOUNTS_QUESTIONS_PER_DAY
+        value: "150"
+      - key: ALLOW_SHARING
+        value: "false"
+      - key: MAX_DATASETS_PER_ACCOUNT
+        value: "3"
+      - key: MAX_DATABASE_MB
+        value: "400"
+      - key: IMPORT_FROM_PRIVATE_ADDRESSES
         value: "false"
       - key: SECURE_COOKIE
         value: "true"
