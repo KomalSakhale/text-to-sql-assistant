@@ -294,8 +294,16 @@ create an account.
 touches `04_import_role.sql` or `05_accounts.sql`, run the script in step 2 again before you push.
 It keeps accounts and data.
 
-**Limits.** The free server sleeps after 15 minutes without visitors, and then needs about a minute
-to start. `render.yaml` sets the rest:
+**Sleep.** The free server sleeps after 15 minutes without visitors. It then needs about a minute to
+start, and can answer with a 502 error until it is ready. Render's paid plan does not sleep. A free
+monitoring service that opens the site every 10 minutes also keeps it awake, with these limits:
+
+- Let it open `/`, not `/health`. `/health` uses the database, which would then never sleep and
+  would use up its free hours.
+- One service that is always awake uses about 744 of Render's 750 free hours a month, so there is no
+  room for a second one.
+
+**Limits.** `render.yaml` sets these:
 
 | | Guests | Accounts |
 |---|---|---|

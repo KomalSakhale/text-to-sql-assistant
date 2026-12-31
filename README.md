@@ -5,7 +5,8 @@ question is unclear, writes the SQL, checks it, runs it read-only, and answers w
 chart and the SQL behind it.
 
 **[Try the live demo](https://text-to-sql-assistant-ryij.onrender.com)**: choose **Try the demo**, no account needed. It runs on
-free hosting, so the first visit can take about a minute to load.
+free hosting that sleeps when nobody visits, so the first visit can take about a minute. If you see a
+502 error, the site is still waking up: wait a minute and reload the page.
 
 ![The sign-in page, with an example question, its SQL and the answer](docs/images/sign-in.png)
 

@@ -9,6 +9,9 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
 
 COPY app ./app
+# Python saves compiled files to start faster. The user below may not write them, so without this
+# everything would be compiled again at every start, which is slow on a small server.
+RUN .venv/bin/python -m compileall -q /usr/local/lib/python3.13 app
 RUN useradd --system assistant
 USER assistant
 

@@ -50,7 +50,8 @@ def password_matches(password: str, stored: str) -> bool:
 
 
 # Checked when the name is unknown, so that the time taken does not reveal which names exist.
-NOBODY = hash_password(secrets.token_hex(16))
+# Random bytes stand in for the salt and the digest, so starting the app needs no slow hash.
+NOBODY = ":".join(base64.b64encode(secrets.token_bytes(size)).decode() for size in (16, 64))
 
 
 ANY_ACCOUNT = "SELECT 1 FROM assistant_data.users WHERE NOT guest LIMIT 1"
