@@ -85,12 +85,16 @@ A refused or failing query is repaired once. If it fails again, the assistant sa
   accounts, and never runs LLM SQL. The administrator is not used by the app.
 - **Clarification is measured.** The evaluation compares the same questions with and without it,
   against hand-written reference SQL.
+- **Fast by overlapping.** The SQL is written while the question is still being checked, the rows are
+  shown before they are described, and a repeated question needs no AI at all.
+- **Files of any size.** Imports are read in small batches, so the disk is the limit and not the
+  memory.
 - **An overloaded model is not an outage.** Calls have short timeouts, retries and a backup model.
 - **Small on purpose.** No agent framework, no ORM and no build step. The flow is one readable file,
   [app/pipeline.py](app/pipeline.py).
 
 **Built with** Python, FastAPI, PostgreSQL 16, Google Gemini, sqlglot, Pydantic and plain
-JavaScript. 442 automated tests run against a real PostgreSQL.
+JavaScript. 460 automated tests run against a real PostgreSQL.
 
 ## Try it
 

@@ -14,7 +14,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from app.accounts import User
-from app.importers import ImportProblem, PreparedTable, RawTable, prepare
+from app.importers import ImportProblem, PreparedTable
 from app.schemas import Dataset, DatasetColumn, DatasetTable
 from app.storage import Storage
 from app.validator import FUNCTIONS_THAT_LOOK_LIKE_COLUMNS, SYSTEM_COLUMNS
@@ -25,6 +25,8 @@ PERSONAL = {
     "ssn", "aadhaar", "aadhar", "pan_no", "pan_number", "passport", "dob", "date_of_birth",
     "birth_date", "birthdate", "iban", "account_number", "account_no", "card_number", "cvv",
 }  # fmt: skip
+
+NO_SPACE = "This site has no space left for that much data."
 
 FIND = """
     SELECT d.id, d.name, d.source, d.tables, d.examples, d.notes, d.rules, d.shared,
@@ -59,13 +61,10 @@ def _for_reader(row: dict) -> Dataset:
 
 
 class DatasetStore:
-    def __init__(
-        self, storage: Storage, *, max_rows: int, max_datasets: int, max_database_mb: int
-    ) -> None:
+    def __init__(self, storage: Storage, *, max_datasets: int, max_database_mb: int) -> None:
         self._transaction = storage.transaction
-        self._max_rows = max_rows
         self._max_datasets = max_datasets
-        self._max_database_mb = max_database_mb
+        self._max_database_bytes = max_database_mb * 1024 * 1024
 
     def list_all(self, user: User) -> list[Dataset]:
         with self._transaction() as connection:
@@ -81,29 +80,44 @@ class DatasetStore:
             ).fetchone()
         return _for_reader(row) if row else None
 
-    def add(self, user: User, name: str, source: str, raw: list[RawTable]) -> Dataset:
+    def before_import(self, user: User) -> set[str]:
+        """Refuse early what add() would refuse. Returns the names that a column may not have."""
+        with self._transaction() as connection:
+            self._check_count(connection, user)
+            self._space_left(connection)
+            words = connection.execute("SELECT word FROM pg_get_keywords() WHERE catcode <> 'U'")
+            reserved = {row["word"] for row in words}
+        return reserved | FUNCTIONS_THAT_LOOK_LIKE_COLUMNS | SYSTEM_COLUMNS
+
+    def _check_count(self, connection: psycopg.Connection, user: User) -> None:
+        [count] = connection.execute(
+            "SELECT COUNT(*) AS n FROM assistant_data.datasets WHERE owner_id = %s", [user.id]
+        )
+        if count["n"] >= self._max_datasets:
+            raise ImportProblem(
+                f"You can keep up to {self._max_datasets} datasets. Delete one first."
+            )
+
+    def _space_left(self, connection: psycopg.Connection) -> int:
+        [size] = connection.execute("SELECT pg_database_size(current_database()) AS bytes")
+        left = self._max_database_bytes - size["bytes"]
+        if left < 0:
+            raise ImportProblem(NO_SPACE)
+        return left
+
+    def add(self, user: User, name: str, source: str, tables: list[PreparedTable]) -> Dataset:
         dataset_id = f"ds_{secrets.token_hex(6)}"
         with self._transaction() as connection:
             # One import at a time for each account, so that two at once cannot pass the limit.
             connection.execute(
                 "SELECT 1 FROM assistant_data.users WHERE id = %s FOR NO KEY UPDATE", [user.id]
             )
-            [count] = connection.execute(
-                "SELECT COUNT(*) AS n FROM assistant_data.datasets WHERE owner_id = %s", [user.id]
-            )
-            if count["n"] >= self._max_datasets:
-                raise ImportProblem(
-                    f"You can keep up to {self._max_datasets} datasets. Delete one first."
-                )
-            words = connection.execute("SELECT word FROM pg_get_keywords() WHERE catcode <> 'U'")
-            reserved = {row["word"] for row in words}
-            reserved |= FUNCTIONS_THAT_LOOK_LIKE_COLUMNS | SYSTEM_COLUMNS
-            tables = prepare(raw, reserved, self._max_rows)
-
+            self._check_count(connection, user)
+            space = self._space_left(connection)
             schema = sql.Identifier(dataset_id)
             connection.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
             for table in tables:
-                self._save_table(connection, dataset_id, table)
+                space = self._save_table(connection, dataset_id, table, space)
             connection.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO assistant_ro").format(schema))
             private: dict[str, list[str]] = {}
             for table in tables:
@@ -154,9 +168,7 @@ class DatasetStore:
                 ],
             )
             # Checked last, when the new tables count too. Raising undoes the import.
-            [size] = connection.execute("SELECT pg_database_size(current_database()) AS bytes")
-            if size["bytes"] > self._max_database_mb * 1024 * 1024:
-                raise ImportProblem("This site has no space left for more data.")
+            self._space_left(connection)
         return _for_reader(dataset.model_dump())
 
     @staticmethod
@@ -175,16 +187,21 @@ class DatasetStore:
         connection.execute(sql.SQL("GRANT SELECT ({}) ON {} TO assistant_ro").format(visible, name))
 
     @staticmethod
-    def _save_table(connection: psycopg.Connection, schema: str, table: PreparedTable) -> None:
+    def _save_table(
+        connection: psycopg.Connection, schema: str, table: PreparedTable, space: int
+    ) -> int:
+        """Returns how much of the space is left, so that a huge import stops before it is full."""
         name = sql.Identifier(schema, table.name)
         columns = sql.SQL(", ").join(
             sql.SQL("{} {}").format(sql.Identifier(c.name), sql.SQL(c.type)) for c in table.columns
         )
         connection.execute(sql.SQL("CREATE TABLE {} ({})").format(name, columns))
         with connection.cursor().copy(sql.SQL("COPY {} FROM STDIN").format(name)) as copy:
-            copy.set_types([column.type for column in table.columns])
-            for row in zip(*(column.values for column in table.columns), strict=True):
-                copy.write_row(row)
+            for rows in table.data:
+                space -= len(rows)
+                if space < 0:
+                    raise ImportProblem(NO_SPACE)
+                copy.write(rows)
         for column in table.columns:
             if column.comment:
                 connection.execute(
@@ -202,6 +219,7 @@ class DatasetStore:
                 " USING (current_setting('app.dataset', true) = {})"
             ).format(name, sql.Literal(schema))
         )
+        return space
 
     def set_rules(self, user: User, dataset_id: str, rules: str) -> bool:
         with self._transaction() as connection:

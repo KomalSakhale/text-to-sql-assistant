@@ -13,6 +13,8 @@ os.environ["IMPORT_DATABASE_URL"] = os.environ.get(
     "TEST_IMPORT_DATABASE_URL",
     "postgresql://assistant_import:assistant_import_dev@127.0.0.1:5434/shop",
 )
+# The fake LLM gives its replies in order, so calls must not overlap. test_speed.py turns it on.
+os.environ["WRITE_SQL_AHEAD"] = "false"
 
 from app.config import get_settings
 from app.database import Database

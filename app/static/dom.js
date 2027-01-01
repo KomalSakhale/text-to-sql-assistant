@@ -20,10 +20,25 @@ export function checkSignedIn(response) {
   if (response.status === 401) location.reload();
 }
 
+// fetch cannot tell how much of an upload has been sent, so this is the older way to send one.
+function upload(path, { method, body, onProgress }) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open(method, path);
+    request.upload.addEventListener("progress", ({ loaded, total }) => onProgress(loaded / total));
+    request.addEventListener("load", () => {
+      const { status, responseText } = request;
+      resolve(new Response(status === 204 ? null : responseText, { status }));
+    });
+    request.addEventListener("error", reject);
+    request.send(body);
+  });
+}
+
 export async function send(path, options) {
   let response;
   try {
-    response = await fetch(path, options);
+    response = await (options?.onProgress ? upload(path, options) : fetch(path, options));
   } catch {
     throw new Error(UNREACHABLE);
   }

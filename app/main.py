@@ -1,7 +1,9 @@
 """FastAPI routes and error handling."""
 
 import logging
-from collections.abc import AsyncIterator
+import shutil
+import tempfile
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePath
 from typing import Annotated
@@ -11,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import RequestResponseEndpoint
-from starlette.responses import Response
+from starlette.responses import Response, StreamingResponse
 
 from app import sandbox
 from app.accounts import SESSION_DAYS, Accounts, User
@@ -22,10 +24,11 @@ from app.guard import BodyLimit, client_address
 from app.importers import ImportProblem
 from app.limits import Limiter, TooMany
 from app.llm import LLM, GeminiLLM, LLMError, LLMWithBackup
-from app.pipeline import Pipeline, Source
+from app.pipeline import Memory, Pipeline, Source
 from app.prompts import IMPORTED_RULES
 from app.schemas import (
     DEMO_ID,
+    Answered,
     AskRequest,
     AskResponse,
     Credentials,
@@ -44,6 +47,7 @@ from app.schemas import (
     Preview,
     PrivateColumns,
     RecoveryCode,
+    RowsFound,
     SessionInfo,
 )
 from app.storage import Storage
@@ -78,6 +82,26 @@ IMPORT_ERRORS: dict[int | str, dict] = {
     400: {"model": ErrorResponse, "description": "The data could not be imported"},
     413: {"model": ErrorResponse, "description": "Too large"},
 }
+
+
+NDJSON = "application/x-ndjson"  # one JSON value on each line
+
+
+def as_lines(
+    reply: AskResponse | RowsFound, steps: Iterator[AskResponse | RowsFound]
+) -> Iterator[str]:
+    yield f"{reply.model_dump_json()}\n"
+    try:
+        for step in steps:
+            yield f"{step.model_dump_json()}\n"
+    except LLMError as error:
+        # The user already sees the rows, which matter most.
+        logger.error("The rows could not be described", exc_info=error)
+        found = reply.model_dump(exclude={"status"})
+        yield f"{Answered(answer=NOT_DESCRIBED, **found).model_dump_json()}\n"
+
+
+NOT_DESCRIBED = "Here is what I found. The AI service could not describe it just now."
 
 
 def create_llm(settings: Settings) -> LLM:
@@ -124,7 +148,6 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
     accounts = Accounts(storage, allow_sign_up=settings.allow_sign_up)
     store = DatasetStore(
         storage,
-        max_rows=settings.import_max_rows,
         max_datasets=settings.max_datasets_per_account,
         max_database_mb=settings.max_database_mb,
     )
@@ -147,8 +170,21 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         24 * 3600,
         "This site has answered a lot of questions today. Please try again tomorrow.",
     )
-    max_bytes = settings.import_max_mb * 1024 * 1024
-    pipeline = Pipeline(llm or create_llm(settings), database, settings.allowed_tables)
+    max_bytes = settings.largest_import_mb * 1024 * 1024
+    too_large = f"Files can be up to {settings.largest_import_mb} MB in total."
+    pipeline = Pipeline(
+        llm or create_llm(settings),
+        database,
+        settings.allowed_tables,
+        write_ahead=settings.write_sql_ahead,
+        memory=Memory(),
+    )
+
+    import_limits = {
+        "max_rows": settings.import_max_rows,
+        "memory_mb": settings.import_memory_mb,
+        "max_seconds": settings.import_max_seconds,
+    }
 
     guest_questions = Limiter(
         settings.guest_questions_per_hour,
@@ -227,9 +263,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
                 return JSONResponse({"detail": "Requests from other sites are refused."}, 403)
             length = request.headers.get("content-length", "0")
             if not length.isdigit() or int(length) > max_bytes + 100_000:
-                return JSONResponse(
-                    {"detail": f"Files can be up to {settings.import_max_mb} MB in total."}, 413
-                )
+                return JSONResponse({"detail": too_large}, 413)
         return await call_next(request)
 
     def current_user(request: Request) -> User:
@@ -256,6 +290,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             can_sign_up=accounts.can_sign_up(),
             can_be_guest=settings.allow_guests,
             can_share=settings.allow_sharing,
+            max_import_mb=settings.largest_import_mb,
             has_recovery_code=user.has_recovery_code if user else False,
         )
 
@@ -381,13 +416,18 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
     # Plain "def" routes: FastAPI runs them in a thread pool, so a slow call blocks no one.
     @app.post(
         "/ask",
+        response_model=AskResponse,
         responses={
+            200: {
+                "description": "The reply. With Accept: application/x-ndjson, an answer comes as "
+                'two lines: first its rows, with the status "rows", and then the whole answer.'
+            },
             502: {"model": ErrorResponse, "description": "Gemini failed"},
             503: {"model": ErrorResponse, "description": "The database is down"},
             504: {"model": ErrorResponse, "description": "The query timed out"},
         },
     )
-    def ask(user: SignedIn, request: AskRequest, visit: Request) -> AskResponse:
+    def ask(user: SignedIn, request: AskRequest, visit: Request) -> AskResponse | Response:
         source = None
         if request.dataset != DEMO_ID:
             dataset = find(user, request.dataset)
@@ -402,9 +442,16 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         else:
             questions.count(user.id)
             all_questions.count("all")
-        return pipeline.ask(
+        steps = pipeline.steps(
             request.question, request.clarifications, source, history=request.history
         )
+        # Errors up to here still get a status code of their own.
+        reply = next(steps)
+        if NDJSON in visit.headers.get("accept", ""):
+            return StreamingResponse(as_lines(reply, steps), media_type=NDJSON)
+        for reply in steps:  # noqa: B007 - the last one is the whole answer
+            pass
+        return reply
 
     @app.get("/datasets")
     def list_datasets(user: SignedIn) -> DatasetList:
@@ -419,18 +466,27 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         if len(files) > MAX_FILES:
             raise ImportProblem(f"Choose up to {MAX_FILES} files at a time.")
         if sum(file.size or 0 for file in files) > max_bytes:
-            raise ImportProblem(f"Files can be up to {settings.import_max_mb} MB in total.")
-        contents = [(file.filename or "data", file.file.read()) for file in files]
-        tables = sandbox.read(
-            "files", contents, settings.import_max_rows, memory_mb=settings.import_memory_mb
-        )
+            raise ImportProblem(too_large)
+        reserved = store.before_import(user)
         first = PurePath((files[0].filename or "data").replace("\\", "/"))
         source = first.name if len(files) == 1 else f"{len(files)} files"
-        return store.add(user, name.strip() or first.stem[:80] or "My data", source[:120], tables)
+        with tempfile.TemporaryDirectory() as folder:
+            saved = []
+            for number, file in enumerate(files):
+                path = Path(folder) / str(number)  # never the visitor's own name for it
+                with path.open("wb") as copy:
+                    shutil.copyfileobj(file.file, copy, 1 << 20)
+                file.file.close()  # frees its space on the disk
+                saved.append((file.filename or "data", str(path)))
+            with sandbox.read("files", saved, reserved=reserved, **import_limits) as tables:
+                title = name.strip() or first.stem[:80] or "My data"
+                return store.add(user, title, source[:120], tables)
 
     @app.post("/datasets/postgres", status_code=201, responses=IMPORT_ERRORS)
     def import_postgres(user: Owner, request: PostgresImport) -> Dataset:
-        tables = sandbox.read(
+        reserved = store.before_import(user)
+        source = f"PostgreSQL: {request.database}"
+        with sandbox.read(
             "postgres",
             request.host,
             request.port,
@@ -438,12 +494,12 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             request.user,
             request.password.get_secret_value(),
             request.db_schema,
-            settings.import_max_rows,
+            max_bytes=max_bytes,
             allow_private=settings.import_from_private_addresses,
-            memory_mb=settings.import_memory_mb,
-        )
-        source = f"PostgreSQL: {request.database}"
-        return store.add(user, request.name.strip() or request.database[:80], source, tables)
+            reserved=reserved,
+            **import_limits,
+        ) as tables:
+            return store.add(user, request.name.strip() or request.database[:80], source, tables)
 
     @app.get("/datasets/{dataset_id}/tables/{table_name}")
     def preview(user: SignedIn, dataset_id: str, table_name: str) -> Preview:
@@ -484,7 +540,8 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         database.ping()
         return Health()
 
-    @app.get("/", include_in_schema=False)
+    # HEAD is what services use that check whether a site is up.
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     def chat_screen() -> FileResponse:
         return FileResponse(STATIC / "index.html", headers=PAGE_HEADERS)
 

@@ -14,6 +14,8 @@ const MAX_HISTORY = 3; // how many earlier questions a follow-up can refer to
 const MAX_SQL = 10_000;
 const MAX_ANSWER = 4000;
 
+const DESCRIBING = "Describing the result…";
+
 const PROBLEMS = {
   404: "That data no longer exists. Choose other data on the left.",
   422: "I could not read that message. Please shorten or reword it and try again.",
@@ -127,17 +129,26 @@ async function ask(request) {
   const timer = setTimeout(() => controller.abort("timeout"), REQUEST_TIMEOUT_MS);
 
   let show;
+  let sentence; // where the answer goes once the rows are on the screen
   try {
     const response = await fetch("/ask", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
       body: JSON.stringify(request),
       signal: controller.signal,
     });
     checkSignedIn(response);
     if (response.ok) {
-      const reply = await response.json();
-      show = () => showReply(reply, request);
+      for await (const reply of lines(response)) {
+        if (reply.status === "rows") {
+          loading.remove();
+          sentence = showAnswer({ ...reply, answer: DESCRIBING });
+          sentence.classList.add("note");
+        } else {
+          show = () => showReply(reply, request, sentence);
+        }
+      }
+      if (!show) throw new TypeError("the connection was lost");
     } else {
       // Only the server knows which limit was reached.
       const reply = response.status === 429 ? await response.json().catch(() => ({})) : {};
@@ -146,6 +157,10 @@ async function ask(request) {
     }
   } catch (error) {
     if (controller.signal.reason === "new chat") return;
+    if (sentence) {
+      sentence.textContent = "Here is what I found. I could not describe it just now.";
+      return;
+    }
     const timedOut = controller.signal.aborted;
     const kind = timedOut ? "timeout" : error instanceof TypeError ? "unreachable" : "other";
     show = () => showProblem(PROBLEMS[kind], request);
@@ -164,9 +179,22 @@ async function ask(request) {
   }
 }
 
+// The server sends one JSON value on each line, as soon as it has it.
+async function* lines(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let text = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const parts = (text + value).split("\n");
+    text = parts.pop();
+    for (const part of parts) yield JSON.parse(part);
+  }
+}
+
 // --- Showing replies ---
 
-function showReply(reply, request) {
+function showReply(reply, request, sentence) {
   switch (reply.status) {
     case "answered":
       if (reply.sql.length <= MAX_SQL) {
@@ -176,7 +204,10 @@ function showReply(reply, request) {
           -MAX_HISTORY,
         );
       }
-      return showAnswer(reply);
+      if (!sentence) return showAnswer(reply);
+      sentence.textContent = reply.answer;
+      sentence.classList.remove("note");
+      return;
     case "needs_clarification":
       return showClarification(reply, request);
     case "unanswerable":
@@ -248,8 +279,10 @@ function showClarification(reply, request) {
   });
 }
 
+// Returns the paragraph with the answer.
 function showAnswer(reply) {
-  const parts = [element("p", { className: "answer", text: reply.answer })];
+  const sentence = element("p", { className: "answer", text: reply.answer });
+  const parts = [sentence];
   if (reply.rows.length) parts.push(result(reply));
   if (reply.truncated) {
     parts.push(
@@ -261,6 +294,7 @@ function showAnswer(reply) {
   }
   parts.push(explanation(reply));
   addMessage("from-assistant", ...parts);
+  return sentence;
 }
 
 // The table, with a chart in front of it when the rows suit one, and a download button.

@@ -67,7 +67,7 @@ class Database:
         url: str,
         *,
         wait_seconds: float = 5,
-        statement_timeout_ms: int = 5000,
+        statement_timeout_ms: int = 15_000,
         max_rows: int = 200,
     ) -> None:
         self._statement_timeout_ms = statement_timeout_ms
@@ -109,7 +109,9 @@ class Database:
                 # UTC, so that dates and months do not depend on where the server runs.
                 connection.execute(
                     "SELECT set_config('statement_timeout', %s, true),"
-                    " set_config('timezone', 'UTC', true), set_config('app.dataset', %s, true)",
+                    " set_config('timezone', 'UTC', true), set_config('app.dataset', %s, true),"
+                    # A cursor is planned for its first rows, which makes totals slow.
+                    " set_config('cursor_tuple_fraction', '1', true)",
                     [str(self._statement_timeout_ms), dataset],
                 )
                 yield connection

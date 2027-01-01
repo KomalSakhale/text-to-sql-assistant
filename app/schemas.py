@@ -19,7 +19,7 @@ class Option(BaseModel):
 
 
 class Analysis(BaseModel):
-    reasoning: NonEmptyText = Field(
+    reasoning: str = Field(
         description="One or two short plain English sentences. Shown to the user when the "
         "status is unanswerable, so do not mention SQL, tables or columns."
     )
@@ -38,6 +38,9 @@ class Analysis(BaseModel):
                 raise ValueError("an ambiguous question needs a clarifying question")
             if not 2 <= len(self.options) <= 4:
                 raise ValueError("an ambiguous question needs two to four options")
+        # Gemini often leaves it empty for a clear question, where nobody reads it.
+        if self.status == "unanswerable" and not self.reasoning.strip():
+            raise ValueError("the user needs to know why there is no answer")
         return self
 
 
@@ -89,6 +92,17 @@ class Answered(BaseModel):
     columns: list[str]
     rows: list[list[Any]]
     truncated: bool = Field(description="True when only the first rows are included.")
+
+
+class RowsFound(BaseModel):
+    """Sent ahead of Answered to a page that asks for it, while the answer is being written."""
+
+    status: Literal["rows"] = "rows"
+    sql: str
+    assumptions: list[str]
+    columns: list[str]
+    rows: list[list[Any]]
+    truncated: bool
 
 
 class NeedsClarification(BaseModel):
@@ -198,6 +212,7 @@ class SessionInfo(BaseModel):
     can_sign_up: bool
     can_be_guest: bool
     can_share: bool
+    max_import_mb: int
     has_recovery_code: bool = False
     recovery_code: str | None = Field(
         default=None, description="Shown once, after creating an account or a new password."

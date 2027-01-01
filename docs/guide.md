@@ -69,7 +69,13 @@ For MySQL, SQL Server, Google Sheets and others, export the tables as CSV first.
   when you have no other data.
 - **"Tell the assistant about this data"** in View data is the best way to get better answers.
   Say what a column means, its unit, or how you calculate a figure.
-- The limits are 50 MB per import and 200,000 rows per table. Change them in `.env`.
+- **Size:** there is no fixed limit on files or rows. An import can be as large as the space that
+  `MAX_DATABASE_MB` leaves, 20 GB at first. Set it to what your disk can hold. Files are read in
+  small batches, so a large one needs disk space (about twice its size while importing) and not
+  memory. Measured: 100 MB with 1.4 million rows took 31 seconds on one processor core, using less
+  than 512 MB of memory.
+- **Excel files are opened whole**, and so are JSON files that hold several lists in one object. For
+  very large data, use CSV, JSON Lines or SQLite. Excel itself stops at 1,048,576 rows a sheet.
 
 ### Who can see it
 
@@ -113,6 +119,27 @@ service. This app never receives the sound.
 - **Charts:** a result with one label and one number for each row is drawn as bars, or as a line
   when the labels are dates. Other results stay a table.
 - **Download CSV** saves the rows on the screen, at most 200.
+
+## What makes it fast
+
+- **Two calls at once.** The SQL is written while the question is still being checked. It only runs
+  if the question is clear. An unclear question wastes one call, and `WRITE_SQL_AHEAD=false`
+  switches this off.
+- **Rows first.** The table and chart appear as soon as the query has run. The sentence follows.
+- **Repeated questions are instant.** Gemini's replies are remembered until the app restarts. The
+  query itself always runs again, so the numbers are current. A new day, other rules or other data
+  count as a new question.
+
+Measured with Gemini in January 2027, on two questions about the demo data, once each:
+
+| | Before | Now | Asked again |
+|---|---|---|---|
+| Table on the screen | 2.9 to 5.1 s | 1.6 to 1.8 s | 0.03 s |
+| Whole answer | 4.1 to 6.4 s | 2.6 to 3.2 s | 0.03 s |
+
+Google's free tier allows 15 calls a minute for the default model, which is about 5 new questions a
+minute for everybody together. After that, answers wait or come from the backup model. A key with
+billing removes that limit.
 
 ## How it works
 
@@ -198,7 +225,7 @@ All SQL from the LLM is treated as untrusted. These layers are independent:
    SHA-256 hashes. The cookie is HttpOnly and SameSite=Strict. Ten wrong passwords or codes lock
    that name for 15 minutes, from that address. A new password signs out every other browser. The
    role that runs the LLM's SQL cannot read any of this.
-6. **Each query** runs in a read-only transaction with a 5 second limit, and returns at most
+6. **Each query** runs in a read-only transaction with a 15 second limit, and returns at most
    200 rows.
 7. **Rows belong to one dataset.** PostgreSQL shows the rows of an imported table only to a
    question about that dataset. This is a second wall between accounts, behind the validator.
@@ -296,7 +323,8 @@ It keeps accounts and data.
 
 **Sleep.** The free server sleeps after 15 minutes without visitors. It then needs about a minute to
 start, and can answer with a 502 error until it is ready. Render's paid plan does not sleep. A free
-monitoring service that opens the site every 10 minutes also keeps it awake, with these limits:
+monitoring service, such as UptimeRobot, that opens the site every 10 minutes also keeps it awake,
+with these limits:
 
 - Let it open `/`, not `/health`. `/health` uses the database, which would then never sleep and
   would use up its free hours.
@@ -310,13 +338,27 @@ monitoring service that opens the site every 10 minutes also keeps it awake, wit
 | Questions for each | 15 an hour | 20 an hour |
 | Questions for all together | 150 a day | 150 a day |
 | Questions from one address | 40 an hour, together with accounts | 40 an hour |
-| Own data | none | 3 datasets of up to 10 MB |
+| Own data | none | 3 datasets of up to 100 MB |
 
-- Imports stop when the whole database reaches 400 MB.
+- Imports stop when the whole database reaches 800 MB, because Neon's free plan holds 1 GB.
+- The free processor is slow, so a 100 MB file can take many minutes there.
 - Accounts cannot share data, because strangers could then put anything in front of your visitors.
 - Data can only be copied from databases on the internet, not from private addresses.
 - A restart sets the question counts back to zero, so use a Gemini key without billing.
 - To allow no new accounts, set `ALLOW_SIGN_UP` to `"false"` there.
+
+### For a company
+
+The free services are for a demo. For real use, change these. Prices are from January 2027.
+
+| What | Why | Setting |
+|---|---|---|
+| A paid Render plan, from $7 a month | It never sleeps, so the site opens at once. 2 GB of memory and a whole processor ($25) suit large files. | `plan` in `render.yaml`, and a higher `IMPORT_MEMORY_MB` |
+| A paid Neon plan, $0.35 per GB a month plus computing time | Storage has no fixed limit, and sleeping can be switched off. | `MAX_DATABASE_MB`, and `IMPORT_MAX_MB` set to `0` |
+| A Gemini key with billing | No limit of 15 calls a minute, and Google does not use the content to improve its products. | `GEMINI_API_KEY`, and higher question limits |
+
+Or run it on your own server with Docker, where only the disk limits the data. For data of many GB
+that already lives in a PostgreSQL database, connect to it instead of copying it, as below.
 
 ## Replace the demo with a live database
 

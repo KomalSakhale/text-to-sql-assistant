@@ -54,6 +54,7 @@ def test_sign_up_sign_out_and_sign_in(start):
         "can_sign_up": True,
         "can_be_guest": False,
         "can_share": True,
+        "max_import_mb": 20_000,
         "has_recovery_code": False,
         "recovery_code": None,
     }

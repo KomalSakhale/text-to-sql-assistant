@@ -155,6 +155,22 @@ const addDialog = byId("add-dialog");
 const filesForm = byId("files-form");
 const databaseForm = byId("database-form");
 let chosen = [];
+let maxMb = Infinity;
+
+export function setUploadLimit(megabytes) {
+  maxMb = megabytes;
+  byId("upload-limit").textContent = `Up to ${fileSize(megabytes * 1024 * 1024)} at a time.`;
+}
+
+function fileSize(bytes) {
+  const units = ["KB", "MB", "GB"];
+  let size = bytes / 1024;
+  while (size >= 1024 && units.length > 1) {
+    size /= 1024;
+    units.shift();
+  }
+  return `${Math.max(1, size).toLocaleString("en", { maximumFractionDigits: 1 })} ${units[0]}`;
+}
 
 byId("add-data").addEventListener("click", () => {
   showSidebar(false);
@@ -177,10 +193,7 @@ byId("choose-database").addEventListener("click", () => chooseSource(false));
 function setFiles(files) {
   chosen = [...files];
   byId("chosen").replaceChildren(
-    ...chosen.map((file) => {
-      const size = Math.max(1, Math.round(file.size / 1024)).toLocaleString("en");
-      return element("li", { text: `${file.name} (${size} KB)` });
-    }),
+    ...chosen.map((file) => element("li", { text: `${file.name} (${fileSize(file.size)})` })),
   );
   if (chosen.length) showProblem(filesForm, "");
 }
@@ -216,10 +229,22 @@ async function runImport(form, path, options) {
 filesForm.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!chosen.length) return showProblem(filesForm, "Choose at least one file first.");
+  const size = chosen.reduce((sum, file) => sum + file.size, 0);
+  if (size > maxMb * 1024 * 1024) {
+    const limit = fileSize(maxMb * 1024 * 1024);
+    return showProblem(filesForm, `That is ${fileSize(size)}. This site takes up to ${limit} at a time.`);
+  }
   const body = new FormData();
   for (const file of chosen) body.append("files", file);
   body.append("name", byId("files-name").value);
-  runImport(filesForm, "/datasets/files", { method: "POST", body });
+  const button = filesForm.querySelector("[type=submit]");
+  const onProgress = (part) => {
+    button.textContent =
+      part < 1
+        ? `Uploading… ${Math.floor(part * 100)}%`
+        : "Reading and saving… A large file can take a few minutes.";
+  };
+  runImport(filesForm, "/datasets/files", { method: "POST", body, onProgress });
 });
 
 databaseForm.addEventListener("submit", (event) => {

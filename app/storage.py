@@ -25,7 +25,7 @@ class Storage:
         self._pool = ConnectionPool(
             url,
             min_size=0,
-            max_size=4,
+            max_size=8,  # a large import keeps one for minutes
             timeout=wait_seconds,
             open=False,
             kwargs={"connect_timeout": 5, "row_factory": dict_row},
@@ -45,6 +45,9 @@ class Storage:
         try:
             with self._pool.connection() as connection:
                 yield connection
+        except errors.DiskFull as error:
+            logger.error("The disk of the database is full")
+            raise ImportProblem("The database has no space left for that much data.") from error
         except (PoolTimeout, PoolClosed, psycopg.OperationalError) as error:
             raise DatabaseUnavailable from error
         except (errors.UndefinedTable, errors.UndefinedColumn, errors.InvalidSchemaName) as error:

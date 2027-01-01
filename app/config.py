@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     gemini_thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"] = "medium"
     gemini_timeout_seconds: float = Field(default=15, gt=0)
     gemini_max_attempts: int = Field(default=2, ge=1, le=5)
+    # Write the SQL while still checking whether the question is clear. Answers come sooner, for
+    # one wasted call when the question turns out to be unclear.
+    write_sql_ahead: bool = True
 
     allow_sign_up: bool = True
     # Set to true behind HTTPS. A browser then never sends the sign-in over plain HTTP.
@@ -41,10 +44,12 @@ class Settings(BaseSettings):
     import_database_url: SecretStr = SecretStr(
         "postgresql://assistant_import:assistant_import_dev@127.0.0.1:5433/shop"
     )
-    import_max_mb: int = Field(default=50, ge=1)
-    import_max_rows: int = Field(default=200_000, ge=1)
+    # 0: no limit of its own. Then only max_database_mb decides how large an import can be.
+    import_max_mb: int = Field(default=0, ge=0)
+    import_max_rows: int = Field(default=0, ge=0)
     # Reads uploads in a separate process that may use this much memory. 0 switches it off.
     import_memory_mb: int = Field(default=0, ge=0)
+    import_max_seconds: int = Field(default=3600, ge=1)  # for reading in that separate process
     max_datasets_per_account: int = Field(default=100, ge=1)
     max_database_mb: int = Field(default=20_000, ge=1)
     # Set to false where strangers can sign up. They could otherwise reach the server's network.
@@ -57,8 +62,12 @@ class Settings(BaseSettings):
         "order_items",
     )
     database_wait_seconds: float = Field(default=5, gt=0)
-    statement_timeout_ms: int = Field(default=5000, ge=100)
+    statement_timeout_ms: int = Field(default=15_000, ge=100)
     max_rows: int = Field(default=200, ge=1)
+
+    @property
+    def largest_import_mb(self) -> int:
+        return self.import_max_mb or self.max_database_mb
 
     @field_validator("allowed_tables", mode="before")
     @classmethod

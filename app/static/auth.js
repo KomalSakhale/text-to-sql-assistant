@@ -1,6 +1,7 @@
 // Signing in, creating an account, replacing a forgotten password, and signing out.
 
 import { setAccount } from "/static/account.js";
+import { setUploadLimit } from "/static/data.js";
 import { byId, sendForm } from "/static/dom.js";
 import { startScene, stopScene } from "/static/scene.js";
 
@@ -62,8 +63,10 @@ function show(name) {
 }
 
 function enter(session, onSignedIn) {
-  const { username, guest, can_sign_up, can_share } = session;
+  const { username, guest, can_sign_up, can_share, max_import_mb } = session;
   stopScene();
+  byId("opening").hidden = true;
+  setUploadLimit(max_import_mb);
   byId("sign-in").hidden = true;
   for (const id of ["sidebar", "page"]) byId(id).hidden = false;
   byId("username").textContent = username;
@@ -136,7 +139,10 @@ export async function startAuth(onSignedIn) {
   show(wantsAccount ? "signUp" : "signIn");
   byId("guest-account-hint").hidden = !session.can_sign_up;
   guestForm.hidden = !session.can_be_guest;
+  byId("opening").hidden = true;
   byId("sign-in").hidden = false;
   startScene();
+  // A free database sleeps. This wakes it while the visitor is still reading.
+  fetch("/health").catch(() => {});
   (session.can_be_guest && !wantsAccount ? byId("try-demo") : form.elements.username).focus();
 }

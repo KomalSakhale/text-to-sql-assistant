@@ -2,7 +2,6 @@
 
 import io
 import json
-import subprocess
 import sys
 
 import psycopg
@@ -334,7 +333,9 @@ def test_a_public_address_is_used_as_it_was_checked(monkeypatch):
     found = [(0, 0, 0, "", ("8.8.8.8", 0))]
     monkeypatch.setattr(importers.socket, "getaddrinfo", lambda *_: found)
     with pytest.raises(importers.ImportProblem):
-        importers.read_postgres("db.example", 5432, "d", "u", "p", "s", 9, allow_private=False)
+        importers.read_postgres(
+            "db.example", 5432, "d", "u", "p", "s", max_bytes=9, allow_private=False
+        )
     assert (seen["host"], seen["hostaddr"]) == ("db.example", "8.8.8.8")
 
 
@@ -358,21 +359,22 @@ def test_reading_in_a_separate_process(api):
 def test_the_separate_process_gets_no_secrets(monkeypatch):
     seen = {}
 
-    def run(*_, env, **__):
+    def start(*_, env, **__):
         seen.update(env)
-        return subprocess.CompletedProcess([], 1, b"")
+        raise OSError
 
     monkeypatch.setenv("GEMINI_API_KEY", "top-secret")
-    monkeypatch.setattr(sandbox.subprocess, "run", run)
-    with pytest.raises(importers.ImportProblem, match="too large"):
-        sandbox.read("files", [], 1, memory_mb=300)
+    monkeypatch.setattr(sandbox.subprocess, "Popen", start)
+    with pytest.raises(OSError), sandbox.read("files", [], reserved=(), memory_mb=300):
+        pass
     assert set(seen) <= {"PATH", "SYSTEMROOT"}
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no memory limit for a process")
 def test_a_file_that_unpacks_to_gigabytes_stops_only_itself(api):
     client, _ = api(import_memory_mb=300)
-    response = upload(client, ("a.csv", "a\n" * 8_000_000))
+    # A list inside an object is opened whole, and becomes many times larger in memory.
+    response = upload(client, ("a.json", '{"a": [' + '{"b": 1},' * 4_000_000 + '{"b": 1}]}'))
     assert (response.status_code, "too large" in response.text) == (400, True)
     assert upload(client, ("sales.csv", CSV)).status_code == 201
 

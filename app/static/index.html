@@ -7,10 +7,19 @@
     <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/static/style.css">
     <script src="/static/theme.js"></script>
+    <!-- Otherwise the browser finds these one after the other, each after a trip to the server. -->
+    <link rel="modulepreload" href="/static/account.js">
+    <link rel="modulepreload" href="/static/auth.js">
+    <link rel="modulepreload" href="/static/chart.js">
+    <link rel="modulepreload" href="/static/data.js">
+    <link rel="modulepreload" href="/static/dom.js">
+    <link rel="modulepreload" href="/static/scene.js">
+    <link rel="modulepreload" href="/static/voice.js">
     <script type="module" src="/static/app.js"></script>
   </head>
   <body>
     <noscript><p>This page needs JavaScript to work.</p></noscript>
+    <p id="opening" class="loading">Opening…</p>
     <main id="sign-in" hidden>
       <div class="scene" aria-hidden="true">
         <div class="scene-code"></div>
@@ -185,6 +194,7 @@
         <label id="drop" for="files">
           <strong>Drop files here, or click to choose</strong>
           <span>CSV, TSV, Excel, JSON or SQLite. Choose several to use them together.</span>
+          <span id="upload-limit"></span>
           <input type="file" id="files" multiple
             accept=".csv,.tsv,.tab,.txt,.xlsx,.xlsm,.xls,.xlsb,.ods,.json,.jsonl,.ndjson,.db,.sqlite,.sqlite3">
         </label>

@@ -41,8 +41,9 @@ services:
         value: "false"
       - key: MAX_DATASETS_PER_ACCOUNT
         value: "3"
+      # Neon's free plan holds 1 GB. Its paid plans have no limit: raise this, and the next two.
       - key: MAX_DATABASE_MB
-        value: "400"
+        value: "800"
       - key: IMPORT_FROM_PRIVATE_ADDRESSES
         value: "false"
       - key: SECURE_COOKIE
@@ -50,10 +51,11 @@ services:
       # The free database sleeps and needs a moment to wake.
       - key: DATABASE_WAIT_SECONDS
         value: "20"
-      # The free server has 512 MB of memory.
+      # Any number of rows. The size is limited by the free database and the slow free processor.
       - key: IMPORT_MAX_MB
-        value: "10"
-      - key: IMPORT_MAX_ROWS
-        value: "50000"
+        value: "100"
+      # The free server has 512 MB of memory.
       - key: IMPORT_MEMORY_MB
         value: "300"
+      - key: STATEMENT_TIMEOUT_MS
+        value: "10000"
